@@ -70,7 +70,9 @@ jobs:
         run: python3 -m unittest discover -s tests/release -p test_legacy_source_replay.py
 
       - name: Production deployment fail-closed regression tests
-        run: python3 -m unittest discover -s tests/release -p test_production_setup.py
+        run: |
+          python3 -m unittest discover -s tests/release -p test_production_setup.py
+          python3 -m unittest discover -s tests/release -p test_telegram_release_guards.py
 
       - name: Build
         run: pnpm build
@@ -117,6 +119,8 @@ jobs:
           API_IMAGE=local:test WEB_IMAGE=local:test CADDY_IMAGE=local:test POSTGRES_IMAGE=local:test ACME_EMAIL=operator@example.invalid OWNER_HOST=panel2.example.com SECRETS_DIR=/tmp/fair-secrets PASARGUARD_BASE_URL=https://pasar.example.invalid docker compose -f docker/production/compose.yml -f docker/production/compose.directory.yml config --quiet
           API_IMAGE=local:test WEB_IMAGE=local:test CADDY_IMAGE=local:test POSTGRES_IMAGE=local:test ACME_EMAIL=operator@example.invalid OWNER_HOST=panel2.example.com SECRETS_DIR=/tmp/fair-secrets PASARGUARD_BASE_URL=https://pasar.example.invalid docker compose -f docker/production/compose.yml -f docker/production/compose.directory.yml config --format json | python3 -c 'import json,sys; api=json.load(sys.stdin)["services"]["owner-api"]; assert api["environment"]["FAIR_SHADOW_ENABLED"] == "false"; assert api["environment"]["PASARGUARD_API_KEY_FILE"] == "/run/secrets/pasarguard_api_key"; assert api["environment"]["OWNER_ORIGIN"] == "https://panel2.example.com"; assert len(api["secrets"]) == 2'
           API_IMAGE=local:test WEB_IMAGE=local:test CADDY_IMAGE=local:test POSTGRES_IMAGE=local:test ACME_EMAIL=operator@example.invalid OWNER_HOST=panel2.example.com SECRETS_DIR=/tmp/fair-secrets PASARGUARD_BASE_URL=https://pasarguard.example.com docker compose -f docker/production/compose.yml -f docker/production/compose.shadow.yml config --quiet
+          API_IMAGE=local:test WEB_IMAGE=local:test CADDY_IMAGE=local:test POSTGRES_IMAGE=local:test ACME_EMAIL=operator@example.invalid OWNER_HOST=panel2.example.com SECRETS_DIR=/tmp/fair-secrets PASARGUARD_BASE_URL=https://pasarguard.example.com FAIR_TELEGRAM_LOG_CHAT_ID=-1001234567890 docker compose -f docker/production/compose.yml -f docker/production/compose.shadow.yml -f docker/production/compose.directory.yml -f docker/production/compose.telegram.yml config --format json | python3 -c 'import json,sys; api=json.load(sys.stdin)["services"]["owner-api"]; assert api["environment"]["FAIR_SHADOW_ENABLED"] == "true"; assert api["environment"]["FAIR_TELEGRAM_BOT_TOKEN_FILE"] == "/run/secrets/telegram_bot_token"; assert {"runtime_database_url","seed_encryption_key","shadow_webhook_secret","pasarguard_api_key","telegram_bot_token","pasarguard_admin_api_key"}.issubset({s["source"] for s in api["secrets"]})'
+          API_IMAGE=local:test WEB_IMAGE=local:test CADDY_IMAGE=local:test POSTGRES_IMAGE=local:test ACME_EMAIL=operator@example.invalid SECRETS_DIR=/tmp/fair-secrets PASARGUARD_BASE_URL=https://pasarguard.example.com FAIR_TELEGRAM_LOG_CHAT_ID=-1001234567890 docker compose -f docker/staging/compose.yml -f docker/staging/compose.telegram.yml config --quiet
 
   owner-merge:
     if: github.event_name == 'push' && (github.ref == 'refs/heads/development' || github.ref == 'refs/heads/main') && github.ref_protected

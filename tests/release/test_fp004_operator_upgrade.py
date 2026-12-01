@@ -398,5 +398,52 @@ class UpgradeTests(unittest.TestCase):
             upgrade.check_proofs(approved, old, report(names, {**hashes, 'old-a.js': 'd' * 64}), mode)
         with self.assertRaises(upgrade.UpgradeError):
             upgrade.check_compose(b'current', b'changed', mode)
+
+    def test_telegram_staging_approval_preserves_all_previous_migration_hashes(self):
+        mode = 'telegram-reports'
+        current = (REPO / 'docker/staging/compose.yml').read_bytes()
+        (self.root / 'compose.yml').write_bytes(current)
+        self.accepted['configHash'] = release.config_hash(self.root)
+        (self.root / 'current.json').write_text(json.dumps(self.accepted))
+        previous_names = OLD + [upgrade.GIB_MIGRATION]
+        previous_hashes = {**OLD_HASHES, upgrade.GIB_MIGRATION_FILE: 'c' * 64}
+        updated_hashes = {**previous_hashes, upgrade.TELEGRAM_MIGRATION_FILE: 'd' * 64}
+        (self.settings / 'compatible-migrations.json').write_text(json.dumps({
+            'configuredMigrations': sorted(previous_names), 'hashes': previous_hashes,
+        }))
+        self.commands.old = report(previous_names, previous_hashes)
+        self.commands.new = report(previous_names + [upgrade.TELEGRAM_MIGRATION], updated_hashes)
+        outcome = upgrade.review_and_approve(self.root, self.settings, current,
+                                             self.target_sha, self.commands, mode)
+        self.assertEqual(outcome, 'STAGING_TELEGRAM_REPORTS_MIGRATION_APPROVED')
+        self.assertEqual((self.root / 'compose.yml').read_bytes(), current)
+        self.assertEqual(json.loads((self.root / 'current.json').read_text()), self.accepted)
+        self.assertEqual(json.loads((self.settings / 'compatible-migrations.json').read_text()), {
+            'configuredMigrations': sorted(previous_names + [upgrade.TELEGRAM_MIGRATION]),
+            'hashes': updated_hashes,
+        })
+        with self.assertRaisesRegex(upgrade.UpgradeError, 'CONFIG_CHANGE_NOT_APPROVED'):
+            upgrade.check_compose(current, current + b'FAIR_SHADOW_ENABLED: false\n', mode)
+        with self.assertRaisesRegex(upgrade.UpgradeError, 'PREVIOUS_MIGRATION_HASH_CHANGED'):
+            upgrade.check_proofs({'configuredMigrations': sorted(previous_names), 'hashes': previous_hashes},
+                                 report(previous_names, previous_hashes),
+                                 report(previous_names + [upgrade.TELEGRAM_MIGRATION],
+                                        {**updated_hashes, upgrade.GIB_MIGRATION_FILE: 'f' * 64}), mode)
+
+    def test_staging_can_review_exact_gib_and_telegram_pair_if_both_unapproved(self):
+        pair = 'gib-and-telegram-reports'
+        added = OLD + [upgrade.GIB_MIGRATION, upgrade.TELEGRAM_MIGRATION]
+        hashes = {**OLD_HASHES, upgrade.GIB_MIGRATION_FILE: 'c' * 64,
+                  upgrade.TELEGRAM_MIGRATION_FILE: 'd' * 64}
+        self.assertEqual(upgrade.check_proofs(
+            {'configuredMigrations': sorted(OLD), 'hashes': OLD_HASHES},
+            report(OLD, OLD_HASHES), report(added, hashes), pair)['hashes'], hashes)
+        with self.assertRaisesRegex(upgrade.UpgradeError, 'UNEXPECTED_NEW_MIGRATIONS'):
+            upgrade.check_proofs({'configuredMigrations': sorted(OLD), 'hashes': OLD_HASHES},
+                                 report(OLD, OLD_HASHES),
+                                 report(added + ['UnapprovedMigration'], hashes), pair)
+        with self.assertRaisesRegex(upgrade.UpgradeError, 'CONFIG_CHANGE_NOT_APPROVED'):
+            upgrade.check_compose(b'unchanged', b'drift', pair)
+
 if __name__ == '__main__':
     unittest.main()

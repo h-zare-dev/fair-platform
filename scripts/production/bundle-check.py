@@ -10,6 +10,10 @@ def protected(path):
     return (path.startswith('apps/api/src/owner/migrations/')
             or 'migration' in Path(path).name and path.endswith('.ts')
             or path in {'apps/api/src/owner/infrastructure/database.ts',
+                        'apps/api/src/owner/cli.ts',
+                        'apps/api/src/owner/release-check.ts',
+                        'packages/pasarguard/src/infrastructure/database.ts',
+                        'docker/staging/api-entrypoint.sh',
                         'docker/production/runtime-grants.sql', 'docker/Dockerfile.postgres'})
 
 
@@ -35,7 +39,29 @@ def verify(candidate, previous, old_sha, migration_mode=False):
         prefix+'database.ts': ('042634b4f3461c0e2a7abdfbe49a3d140a0d5f83', 'dae80777603b5bbf2021353481272d9592348942'),
         prefix+'gib-review-migration.ts': (None, '5f677835c73f3094cf6c73e4b77efb897b59a3f1'),
     }
-    if not old or (changes and not gib_upgrade):
+    # Exact, immutable source blobs. No existing SHADOW/accounting migration may
+    # change, and an installation missing earlier migrations must upgrade in
+    # separately reviewed steps instead of running the generic migrate command.
+    # Pin migration execution and release-verification code too. Otherwise a
+    # future app-only release could sneak automatic schema writes into startup
+    # without changing a file whose name contains "migration".
+    guarded_runtime = {
+        'apps/api/src/owner/cli.ts': ('76fc6d3a4ccd1913198e5e622490b4d0ff1e69af', '8e5dd6a180f93dabeb882d296ca184ce186541df'),
+        'apps/api/src/owner/release-check.ts': ('b4dae9b11a11b485cf4647fa2b1f52d80e1ad4a2', 'f9fd1b102882a772744505293c5d5c40ea23654c'),
+        'packages/pasarguard/src/infrastructure/database.ts': ('16628d0b7a7621089a215867c0712f64719721e1', '16628d0b7a7621089a215867c0712f64719721e1'),
+        'docker/staging/api-entrypoint.sh': ('185a6e6eb70a28b89805ccfddf91cbbc990a6812', '185a6e6eb70a28b89805ccfddf91cbbc990a6812'),
+    }
+    runtime_safe = all(old.get(path) in (None, before) and new.get(path) == after
+                       for path, (before, after) in guarded_runtime.items())
+    guarded_changes = {path: (old.get(path), after)
+                       for path, (_, after) in guarded_runtime.items()
+                       if old.get(path) != after}
+    telegram_upgrade = runtime_safe and changes == {
+        prefix+'database.ts': ('dae80777603b5bbf2021353481272d9592348942', 'a0dbd9eb3c5cf63a21dd5aa79fd932be3d3adf16'),
+        prefix+'telegram-migration.ts': (None, '4c192dda320936e160c2695553379a09b9899c2b'),
+        **guarded_changes,
+    }
+    if not old or (changes and not (gib_upgrade or telegram_upgrade)):
         raise ValueError('SCHEMA_OR_POSTGRES_CHANGED')
     close_time = None
     for path, expected in old.items():
@@ -52,7 +78,7 @@ def verify(candidate, previous, old_sha, migration_mode=False):
                 raise ValueError('Modified installed file: ' + path)
 
     if migration_mode:
-        return 'gib-review' if gib_upgrade else 'none'
+        return 'gib-review' if gib_upgrade else 'telegram-reports' if telegram_upgrade else 'none'
     return close_time or ''
 
 

@@ -410,6 +410,30 @@ export async function createOwnerApi(
         () => telegram!.testAll(),
       );
     }
+    @Post('telegram/test-one') async telegramTestOne(
+      @Req() req: FastifyRequest,
+    ) {
+      return telegramWrite(req, z.object({ adminId: decimal }).strict(), (v) =>
+        telegram!.testOne(v.adminId),
+      );
+    }
+    @Get('telegram/reports/preview') async telegramBulkPreview(
+      @Req() req: FastifyRequest,
+    ) {
+      await requireOwner(req);
+      if (!telegram) throw new HttpException('TELEGRAM_UNAVAILABLE', 503);
+      const q = input(
+        z.object({ period: telegramPeriod, date: telegramDay }).strict(),
+        req.query,
+      );
+      try {
+        return await telegram.bulkPreview(q.period, q.date);
+      } catch (error) {
+        if (error instanceof TelegramReportBlocked)
+          throw new HttpException(error.code, 409);
+        throw error;
+      }
+    }
     @Get('telegram/reports/history') async telegramHistory(
       @Req() req: FastifyRequest,
     ) {
@@ -444,8 +468,14 @@ export async function createOwnerApi(
     ) {
       return telegramWrite(
         req,
-        z.object({ period: telegramPeriod, date: telegramDay }).strict(),
-        (v) => telegram!.queueAll(v.period, v.date),
+        z
+          .object({
+            period: telegramPeriod,
+            date: telegramDay,
+            confirmationToken: z.string().regex(/^[a-f0-9]{64}$/),
+          })
+          .strict(),
+        (v) => telegram!.queueAll(v.period, v.date, v.confirmationToken),
       );
     }
     @Post('settings/webhook/credential') async webhookCredential(

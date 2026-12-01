@@ -94,7 +94,9 @@ export function TelegramSettings() {
       <h2>مدیریت ارسال تلگرام</h2>
       <p className="muted">
         همه تنظیمات زمان و سرعت از ENV خوانده می‌شوند. گزارش‌ها به‌صورت پیش‌فرض
-        خاموش‌اند. تست همگانی فقط متن «تست» ارسال می‌کند.
+        خودکار ارسال نمی‌شوند. حتی وقتی ارسال خودکار خاموش است، فقط با دکمهٔ مشخص
+        می‌توانید به یک مدیر گزارش یا پیام «تست» بفرستید. تست همگانی فقط متن
+        «تست» ارسال می‌کند و نیاز به تأیید جداگانه دارد.
       </p>
       {settings && (
         <>
@@ -104,18 +106,29 @@ export function TelegramSettings() {
                 type="checkbox"
                 checked={settings.enabled}
                 disabled={busy}
-                onChange={(e) =>
+                onChange={(e) => {
+                  const enabled = e.target.checked;
+                  if (
+                    enabled &&
+                    !window.confirm(
+                      `ارسال خودکار از دوره‌های بعد از امروز، ساعت ${settings.sendTime} به وقت تهران فعال می‌شود.\n\nربات قبلی باید قبل از این کار متوقف شده باشد. ادامه می‌دهید؟`,
+                    )
+                  )
+                    return;
                   void send(
                     'settings',
                     {
-                      enabled: e.target.checked,
+                      enabled,
                       copyToManagement: settings.copyToManagement,
                     },
-                    () => 'وضعیت ارسال ذخیره شد.',
-                  )
-                }
+                    () =>
+                      enabled
+                        ? 'ارسال خودکار برای دوره‌های آینده فعال شد.'
+                        : 'ارسال خودکار خاموش شد؛ گزارش‌های معوق خودکار لغو شدند، ارسال دستی همچنان ممکن است.',
+                  );
+                }}
               />
-              ارسال خودکار روشن باشد
+              ارسال خودکار روزانه، هفتگی و ماهانه (پیش‌فرض خاموش)
             </label>
             <label>
               <input
@@ -155,6 +168,13 @@ export function TelegramSettings() {
               ? new Date(settings.lastSync).toLocaleString('fa-IR')
               : 'هرگز'}
           </p>
+          {!settings.enabled && (
+            <p role="status" className="muted">
+              حالت آزمایشی: ارسال خودکار غیرفعال است. تست اتصال و همگام‌سازی هیچ
+              پیام تلگرامی به مدیران نمی‌فرستند. ارسال دستی یا تست یک مدیر فقط
+              پس از کلیک روی دکمهٔ همان عملیات انجام می‌شود.
+            </p>
+          )}
           {Object.keys(settings.lastTestDelivery).length > 0 && (
             <p role="status">
               آخرین تست همگانی: موفق {settings.lastTestDelivery.SENT ?? 0} · در
@@ -206,11 +226,10 @@ export function TelegramSettings() {
             <button
               disabled={busy || !settings.botConfigured || !recipients.length}
               onClick={() => {
-                if (
-                  window.confirm(
-                    'آیا فقط یک کلمه «تست» به هر مدیر دارای آیدی تلگرام ارسال شود؟',
-                  )
-                )
+                const confirmation = window.prompt(
+                  `این عملیات برای حداکثر ${settings.recipients.toLocaleString('fa-IR')} مدیر پیام «تست» می‌فرستد؛ حتی وقتی ارسال خودکار خاموش است.\nبرای تأیید آگاهانه، عبارت «تست همه» را وارد کنید:`,
+                );
+                if (confirmation === 'تست همه')
                   void send(
                     'test-all',
                     { confirm: 'تست' },
@@ -263,6 +282,32 @@ export function TelegramSettings() {
                   />
                 </td>
                 <td>
+                  <button
+                    className="secondary"
+                    disabled={
+                      busy ||
+                      !settings?.botConfigured ||
+                      a.disabled ||
+                      !(a.manualChatId || a.syncedChatId)?.match(
+                        /^[1-9][0-9]+$/,
+                      )
+                    }
+                    onClick={() => {
+                      if (
+                        window.confirm(
+                          `فقط کلمهٔ «تست» به چت خصوصی ${a.username} ارسال شود؟`,
+                        )
+                      )
+                        void send(
+                          'test-one',
+                          { adminId: a.adminId },
+                          () =>
+                            `پیام «تست» برای ${a.username} در صف قرار گرفت.`,
+                        );
+                    }}
+                  >
+                    تست یک مدیر
+                  </button>{' '}
                   <button
                     className="secondary"
                     disabled={busy}

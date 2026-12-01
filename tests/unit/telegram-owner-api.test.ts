@@ -108,4 +108,110 @@ describe('Telegram Owner-only routes', () => {
         .statusCode,
     ).toBe(503);
   });
+
+  it('requires Owner confirmation for bulk sends and allows one-manager testing with automation OFF', async () => {
+    const testOne = vi.fn(() => Promise.resolve({ queued: 1 }));
+    const bulkPreview = vi.fn(async () => ({
+      recipients: 200,
+      ready: 195,
+      held: 5,
+      confirmationToken: 'a'.repeat(64),
+    }));
+    const queueAll = vi.fn(async () => ({ queued: 195, held: 5 }));
+    const service = {
+      status: async () => ({ enabled: false }),
+      testOne,
+      bulkPreview,
+      queueAll,
+    } as unknown as TelegramReporting;
+    app = await createOwnerApi(
+      auth,
+      reader,
+      origin,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      service,
+    );
+    const url = '/api/v1/owner/telegram/test-one';
+    expect(
+      (
+        await app.inject({
+          method: 'POST',
+          url,
+          headers: { ...headers, cookie: '' },
+          payload: { adminId: '17' },
+        })
+      ).statusCode,
+    ).toBe(401);
+    expect(
+      (
+        await app.inject({
+          method: 'POST',
+          url,
+          headers,
+          payload: { adminId: '17', fallbackToManagement: true },
+        })
+      ).statusCode,
+    ).toBe(400);
+    expect(
+      (
+        await app.inject({
+          method: 'POST',
+          url,
+          headers,
+          payload: { adminId: '17' },
+        })
+      ).json(),
+    ).toEqual({ queued: 1 });
+    expect(testOne).toHaveBeenCalledWith('17');
+
+    expect(
+      (
+        await app.inject({
+          url: '/api/v1/owner/telegram/reports/preview?period=day&date=1405-09-10',
+          headers,
+        })
+      ).json(),
+    ).toMatchObject({ recipients: 200, ready: 195 });
+    expect(bulkPreview).toHaveBeenCalledWith('day', '1405-09-10');
+    const bulkUrl = '/api/v1/owner/telegram/reports/queue-all';
+    for (const payload of [
+      { period: 'day', date: '1405-09-10' },
+      { period: 'day', date: '1405-09-10', confirmationToken: 'invalid' },
+    ])
+      expect(
+        (
+          await app.inject({
+            method: 'POST',
+            url: bulkUrl,
+            headers,
+            payload,
+          })
+        ).statusCode,
+      ).toBe(400);
+    expect(queueAll).not.toHaveBeenCalled();
+    expect(
+      (
+        await app.inject({
+          method: 'POST',
+          url: bulkUrl,
+          headers,
+          payload: {
+            period: 'day',
+            date: '1405-09-10',
+            confirmationToken: 'a'.repeat(64),
+          },
+        })
+      ).json(),
+    ).toEqual({ queued: 195, held: 5 });
+    expect(queueAll).toHaveBeenCalledWith('day', '1405-09-10', 'a'.repeat(64));
+  });
 });

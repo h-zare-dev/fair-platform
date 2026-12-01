@@ -1051,8 +1051,8 @@ export class TelegramReporting {
       await this.db.transaction(async (tx) => {
         await tx.query(
           `UPDATE fair_telegram_deliveries
-           SET status=$2,claimed_until=NULL,message_id=$3::bigint,
-             sent_at=CASE WHEN $2='SENT' THEN now() ELSE sent_at END,
+           SET status=$2::varchar,claimed_until=NULL,message_id=$3::bigint,
+             sent_at=CASE WHEN $2::varchar='SENT' THEN now() ELSE sent_at END,
              last_error=$4,next_attempt_at=now()+($5::int*interval '1 second'),
              updated_at=now() WHERE id=$1::bigint AND status='SENDING'`,
           [record.id, outcome, messageId, errorCode, delay],

@@ -80,3 +80,13 @@ Observe seven consecutive local days with the existing bot and the second
 webhook running together. Review unresolved events per account and admin/day
 in the Owner panel. Compare confirmed volume and Toman by day, week and month.
 Sending reports requires a separate Owner decision after the observation week.
+
+**Owner direction, 2026-12-01:** implement Telegram-only delivery, report
+resends, administrator identity sync, management copies, daily/weekly/monthly
+summaries, paced durable delivery and Owner tests in **one Draft PR**. This is
+code review authorization, **not deployment or merge authorization**. The
+[Telegram task](tasks/FP-TELEGRAM-REPORT-DELIVERY.md) and
+[setup runbook](deployment/FP-TELEGRAM-OWNER-SETUP.md) record exact guards:
+default OFF, secrets from files/ENV, Fair calendar only, no CSV, and a
+remaining verified zero-activity day-closure prerequisite for complete weekly
+and monthly sends.

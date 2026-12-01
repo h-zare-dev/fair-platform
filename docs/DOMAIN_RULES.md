@@ -146,3 +146,11 @@ Financial transactions and finalized daily report snapshots are **immutable**. N
 
 ## Reporting Source
 Daily reports originate from the **stored, finalized accounting transactions and immutable daily snapshots**, never raw webhooks. Weekly/monthly reports aggregate only those finalized per-day financial amounts for their Jalali periods; an unresolved date blocks only the aggregate(s) that include it. A later daily report may be sent even while an earlier daily report is held. No recalculation of amounts based on current groups or rates.
+
+**Telegram-specific Owner direction (2026-12-01):** Each immutable report text
+shows both exact-byte-derived GiB and integer Toman plus counts grouped by
+package volume, without a CSV attachment. A Telegram `SENT` result is a
+transport acknowledgement, **not** ledger finalization or proof of reading;
+manual resend reuses the historical report snapshot. Absent days are not
+automatically financial zeroes: sparse SHADOW closure history must be given an
+approved empty-day finalization rule before guaranteed weekly/monthly totals.

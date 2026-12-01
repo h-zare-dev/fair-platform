@@ -20,6 +20,7 @@ import { ReplaySourceIdentity1792500000000 } from './replay-source-identity-migr
 import { ShadowReview1792600000000 } from './shadow-review-migration.js';
 
 import { GibReview1792700000000 } from './gib-review-migration.js';
+import { TelegramReports1792800000000 } from './telegram-migration.js';
 
 export function createOwnerDataSource(url: string) {
   const database = createDataSource(url);
@@ -43,6 +44,7 @@ export function createOwnerDataSource(url: string) {
       ReplaySourceIdentity1792500000000,
       ShadowReview1792600000000,
       GibReview1792700000000,
+      TelegramReports1792800000000,
     ],
     extra: { max: 10, connectionTimeoutMillis: 5000, statement_timeout: 5000 },
   });

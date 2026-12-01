@@ -6,6 +6,7 @@ import { OpeningBaseline } from '../../../components/opening-baseline';
 import { CatalogBootstrap } from '../../../components/catalog-bootstrap';
 import { WebhookSettings } from '../../../components/webhook-settings';
 import { ChangePassword } from '../../../components/change-password';
+import { TelegramSettings } from '../../../components/telegram-settings';
 
 export const dynamic = 'force-dynamic';
 
@@ -19,7 +20,8 @@ export default async function SettingsSectionPage({
     section !== 'packages' &&
     section !== 'groups' &&
     section !== 'initialization' &&
-    section !== 'security'
+    section !== 'security' &&
+    section !== 'telegram'
   )
     notFound();
   const session = await ownerSession();
@@ -36,7 +38,26 @@ export default async function SettingsSectionPage({
     <>
       <OwnerHeader active="settings" />
       <main className="dashboard settings-main">
-        {section === 'security' ? (
+        {section === 'telegram' ? (
+          <section className="settings-catalog">
+            <div className="settings-heading">
+              <div>
+                <p className="eyebrow">پنل مدیریت / تنظیمات</p>
+                <h1>ارسال گزارش تلگرام</h1>
+              </div>
+            </div>
+            <nav className="settings-nav" aria-label="بخش‌های تنظیمات">
+              <a href="/settings/packages">پکیج‌ها</a>
+              <a href="/settings/groups">گروه‌ها</a>
+              <a href="/settings/initialization">راه‌اندازی اولیه</a>
+              <a href="/settings/security">امنیت حساب</a>
+              <a href="/settings/telegram" aria-current="page">
+                تلگرام
+              </a>
+            </nav>
+            <TelegramSettings />
+          </section>
+        ) : section === 'security' ? (
           <>
             <div className="settings-heading">
               <div>
@@ -56,6 +77,9 @@ export default async function SettingsSectionPage({
               </a>
               <a href="/settings/security" aria-current="page">
                 <b>امنیت حساب</b>
+              </a>
+              <a href="/settings/telegram">
+                <b>تلگرام</b>
               </a>
             </nav>
             <ChangePassword />
@@ -94,6 +118,10 @@ export default async function SettingsSectionPage({
               <a href="/settings/security">
                 <b>امنیت حساب</b>
                 <small>تغییر رمز عبور</small>
+              </a>
+              <a href="/settings/telegram">
+                <b>تلگرام</b>
+                <small>ارسال گزارش و تست</small>
               </a>
             </nav>
             <WebhookSettings />

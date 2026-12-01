@@ -1,0 +1,20 @@
+# Optional Owner-authorized overlay after secrets are provisioned.
+# Not included by the default release command; no auto-enable.
+services:
+  owner-api:
+    environment:
+      PASARGUARD_BASE_URL: ${PASARGUARD_BASE_URL:?PasarGuard API base URL required for Telegram sync}
+      FAIR_TELEGRAM_BOT_TOKEN_FILE: /run/secrets/telegram_bot_token
+      FAIR_TELEGRAM_PASARGUARD_API_KEY_FILE: /run/secrets/pasarguard_admin_api_key
+      FAIR_TELEGRAM_LOG_CHAT_ID: ${FAIR_TELEGRAM_LOG_CHAT_ID:?Management Telegram Chat ID required}
+      FAIR_TELEGRAM_SEND_TIME: ${FAIR_TELEGRAM_SEND_TIME:-02:40}
+      FAIR_TELEGRAM_SYNC_TIME: ${FAIR_TELEGRAM_SYNC_TIME:-23:50}
+      FAIR_TELEGRAM_SEND_INTERVAL_MS: ${FAIR_TELEGRAM_SEND_INTERVAL_MS:-1500}
+      FAIR_TELEGRAM_GROUP_INTERVAL_MS: ${FAIR_TELEGRAM_GROUP_INTERVAL_MS:-4000}
+    secrets: [telegram_bot_token, pasarguard_admin_api_key]
+
+secrets:
+  telegram_bot_token:
+    file: ${SECRETS_DIR:?}/telegram_bot_token
+  pasarguard_admin_api_key:
+    file: ${SECRETS_DIR:?}/pasarguard_admin_api_key

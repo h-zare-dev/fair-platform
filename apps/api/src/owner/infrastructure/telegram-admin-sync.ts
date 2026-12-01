@@ -1,0 +1,100 @@
+import { readFile } from 'node:fs/promises';
+import { z } from 'zod';
+
+const upstreamAdmin = z.object({
+  id: z.number().int().safe().nonnegative(),
+  username: z.string().trim().min(1).max(100),
+  telegram_id: z.number().int().safe().nullable().optional(),
+  is_disabled: z.boolean().optional(),
+});
+
+const adminCollection = z.object({
+  admins: z.array(upstreamAdmin).max(100),
+  total: z.number().int().min(0).max(2000),
+});
+
+export type SyncedTelegramAdmin = {
+  id: string;
+  username: string;
+  chatId: string | null;
+  disabled: boolean;
+};
+
+/** Official PasarGuard GET /api/admins, X-Api-Key and `admins:read` only. */
+export class TelegramAdminSource {
+  private readonly url: string;
+  constructor(
+    baseUrl: string,
+    private readonly tokenFile: string,
+    private readonly http: typeof fetch = fetch,
+    private readonly keyReader: (
+      path: string,
+      encoding: 'utf8',
+    ) => Promise<string> = readFile,
+  ) {
+    const url = new URL(baseUrl);
+    if (
+      url.protocol !== 'https:' ||
+      !url.hostname ||
+      url.username ||
+      url.password ||
+      url.search ||
+      url.hash ||
+      url.pathname !== '/' ||
+      url.port
+    )
+      throw new Error('INVALID_PASARGUARD_BASE_URL');
+    this.url = new URL('/api/admins', url).toString();
+  }
+
+  async list(): Promise<SyncedTelegramAdmin[]> {
+    try {
+      const token = (await this.keyReader(this.tokenFile, 'utf8')).trim();
+      if (!token || token.length > 1024 || /[\r\n\x00-\x1f\x7f]/.test(token))
+        throw new Error('CREDENTIAL_INVALID');
+      const admins: z.infer<typeof upstreamAdmin>[] = [];
+      for (let offset = 0; offset < 2000; offset += 100) {
+        const url = new URL(this.url);
+        url.searchParams.set('offset', String(offset));
+        url.searchParams.set('limit', '100');
+        url.searchParams.set('sort', 'username');
+        const response = await this.http(url.toString(), {
+          headers: {
+            'X-Api-Key': token,
+            Accept: 'application/json',
+          },
+          method: 'GET',
+          redirect: 'error',
+          cache: 'no-store',
+          credentials: 'omit',
+          signal: AbortSignal.timeout(10000),
+        });
+        if (!response.ok) throw new Error('UPSTREAM_DENIED');
+        const raw = await response.text();
+        if (raw.length > 128_000)
+          throw new Error('UPSTREAM_RESPONSE_TOO_LARGE');
+        const parsed = adminCollection.parse(JSON.parse(raw));
+        admins.push(...parsed.admins);
+        if (admins.length === parsed.total) break;
+        if (admins.length > parsed.total || parsed.admins.length !== 100)
+          throw new Error('INCOMPLETE_UPSTREAM_PAGE');
+      }
+      if (admins.length === 2000) throw new Error('ADMIN_LIST_AT_CAPACITY');
+      const result = admins.map((admin) => ({
+        id: String(admin.id),
+        username: admin.username,
+        chatId:
+          admin.telegram_id && admin.telegram_id !== 0
+            ? String(admin.telegram_id)
+            : null,
+        disabled: admin.is_disabled ?? false,
+      }));
+      if (new Set(result.map((admin) => admin.id)).size !== result.length)
+        throw new Error('UPSTREAM_DUPLICATE_ADMINS');
+      return result;
+    } catch {
+      // Do not leak credentials, upstream responses, admin identities or URLs.
+      throw new Error('TELEGRAM_ADMIN_SYNC_UNAVAILABLE');
+    }
+  }
+}

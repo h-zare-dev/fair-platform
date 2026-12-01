@@ -34,6 +34,14 @@ the same way; it is **not** part of the automatic staging release.
 | `FAIR_TELEGRAM_SEND_INTERVAL_MS` | `1500` | Global minimum time between delivery starts; code enforces 1200 ms minimum |
 | `FAIR_TELEGRAM_GROUP_INTERVAL_MS` | `4000` | Group/copy minimum interval; code enforces 3200 ms minimum |
 
+**Manual-first rollout (2026-12-01 Owner correction):** The runtime's
+`FAIR_SHADOW_CLOSE_TIME` defaults to `02:10`, so the safe Telegram default
+remains `02:40`. If the *actual, independently verified* production close is
+`00:10 Asia/Tehran`, configure `FAIR_TELEGRAM_SEND_TIME=00:20` in the separate
+host `telegram.env` (not in Docker source), with upstream ID sync at `23:50`.
+The earliest send clock is not proof of settlement: each statement must have
+an independently finalized daily SHADOW record before being dispatched.
+
 The optional overlay itself binds `FAIR_TELEGRAM_BOT_TOKEN_FILE` and
 `FAIR_TELEGRAM_PASARGUARD_API_KEY_FILE` to `/run/secrets/…`. Keep them out of
 ordinary `.env` values. Choose a Telegram bot with no unrelated webhook
@@ -84,7 +92,18 @@ the manager read it. A blocked bot or wrong chat ID is visible as `FAILED`.
    compare database identity before/after. A blocked staging gate is a safe
    failure, **not** permission to delete or replace its database volume.
 5. Even with the overlay mounted, the persisted `enabled` switch defaults to
-   **OFF**. The Owner turns it ON in `/settings/telegram` after testing.
+   **OFF** and now controls **automatic scheduling only**. Connection test and
+   admin-ID sync do not send reports. The Owner can use **تست یک مدیر** for one
+   verified positive/private chat ID or send an explicitly selected historical
+   report while auto scheduling remains OFF; the single-admin send does **not**
+   copy to the management group or silently fall back there. The all-manager
+   test is **real transmission of `تست` even while automatic is OFF** and
+   requires the typed phrase **تست همه**. Do not select it during single-recipient
+   trials. The Owner turns automatic ON only after disabling the legacy bot.
+   A pending old `AUTO` row becomes auditable FAILED when the auto flag toggles,
+   so reopening the switch cannot flush old automatic backlogs; manual rows
+   and immutable report snapshots are untouched. A network call already in
+   flight cannot be recalled.
 6. Reports only use Fair's existing Jalali calendar and immutable SHADOW
    day statements. Weekly/monthly periods with missing daily closure evidence
    are held; current SHADOW does **not** create zero-activity closure rows.
@@ -127,9 +146,15 @@ the manager read it. A blocked bot or wrong chat ID is visible as `FAILED`.
    result, then authorize the interactive production upgrade if appropriate.
    Ensure the running SHADOW mode remains `true`, and the PostgreSQL container
    identity/volume are unchanged.
-5. Before enabling reports, verify `getMe`, exact private and group chat IDs,
-   manual sync, a **`تست`-only** campaign, and the delivery/failed/retry UI.
-   Start with one administrator, then ten, then a supervised batch of 200.
+5. While **automatic remains OFF**, verify `getMe`, exact private and group
+   chat IDs and manual sync. Run `تست یک مدیر`, then manually send one fully
+   closed report to that manager from Reports, and verify `SENT`/failed/retry
+   plus Telegram receipt. The bulk report action shows ready/held counts and
+   checks a snapshot confirmation token before queueing; it may send real
+   reports even with automation OFF. Only after deliberately transitioning
+   away from the legacy bot should the Owner enable automatic reports for
+   *future* finalized days. Start with one admin, then ten, then a supervised
+   bulk batch; the `SENT` state does not prove a human read the message.
 
 **What code-only tests cannot guarantee:** no CI or static review can prove
 that the live production database will be safe without inspecting the real

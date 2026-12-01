@@ -23,6 +23,12 @@ type Delivery = {
   sentAt: string | null;
   error: string | null;
 };
+type BulkPreview = {
+  recipients: number;
+  ready: number;
+  held: number;
+  confirmationToken: string;
+};
 
 function yesterday(): string {
   const today = jalaliToGregorian(
@@ -119,6 +125,47 @@ export function TelegramReportDelivery({
     }
   }
 
+  async function confirmBulkSend() {
+    setBusy(true);
+    setNotice('');
+    try {
+      const params = new URLSearchParams({ period, date: effectiveDate });
+      const response = await fetch(
+        '/api/v1/owner/telegram/reports/preview?' + params.toString(),
+        { cache: 'no-store', signal: AbortSignal.timeout(30000) },
+      );
+      if (response.status === 401) {
+        location.assign('/login');
+        return;
+      }
+      if (!response.ok) throw new Error('پیش‌نمایش ارسال در دسترس نیست.');
+      const preview = (await response.json()) as BulkPreview;
+      if (!preview.ready) {
+        setNotice(
+          `هیچ گزارشی آماده نیست؛ ${preview.held} مدیر نیاز به بررسی دارند.`,
+        );
+        return;
+      }
+      if (
+        !window.confirm(
+          `تأیید نهایی ارسال گروهی\n\n${preview.ready} گزارش آماده از ${preview.recipients} مدیر؛ ${preview.held} مدیر آماده نیستند.\n\nاین پیام‌ها واقعاً در صف ارسال تلگرام قرار می‌گیرند، حتی اگر ارسال خودکار خاموش باشد. آیا ادامه می‌دهید؟`,
+        )
+      )
+        return;
+      await send('queue-all', {
+        period,
+        date: effectiveDate,
+        confirmationToken: preview.confirmationToken,
+      });
+    } catch (error) {
+      setNotice(
+        error instanceof Error ? error.message : 'خطای پیش‌نمایش ارسال',
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <section
       className="table-card"
@@ -132,7 +179,8 @@ export function TelegramReportDelivery({
       <p className="muted">
         بدون فایل CSV؛ حجم، مبلغ و تعداد هر بسته داخل پیام است. گزارش مبهم یا
         دورهٔ ناقص ارسال نمی‌شود. ارسال مجدد همان متن ذخیره‌شده را استفاده
-        می‌کند.
+        می‌کند. ارسال دستی یک مدیر مستقل از کلید ارسال خودکار است و کپی به گروه
+        مدیریت را به‌صورت پیش‌فرض ارسال نمی‌کند.
       </p>
       <div className="filters">
         <label>
@@ -167,29 +215,27 @@ export function TelegramReportDelivery({
       <div className="webhook-copy-actions">
         <button
           disabled={busy || !effectiveDate}
-          onClick={() => {
-            if (
-              window.confirm(
-                'گزارش آمادهٔ همه مدیران این دوره فقط یک بار در صف قرار بگیرد؟',
-              )
-            )
-              void send('queue-all', { period, date: effectiveDate });
-          }}
+          onClick={() => void confirmBulkSend()}
         >
-          ارسال گزارش همه مدیران
+          پیش‌نمایش و ارسال گزارش همه مدیران
         </button>
         <button
           className="secondary"
           disabled={busy || !effectiveDate || !adminId}
-          onClick={() =>
-            void send('queue', {
-              adminId,
-              period,
-              date: effectiveDate,
-              scope: 'both',
-              resend: false,
-            })
-          }
+          onClick={() => {
+            if (
+              window.confirm(
+                'فقط گزارش مدیر انتخاب‌شده به مقصد تلگرام خودش ارسال شود؟',
+              )
+            )
+              void send('queue', {
+                adminId,
+                period,
+                date: effectiveDate,
+                scope: 'admin',
+                resend: false,
+              });
+          }}
         >
           ارسال گزارش مدیر انتخاب‌شده
         </button>

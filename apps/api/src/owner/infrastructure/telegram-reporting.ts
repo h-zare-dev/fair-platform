@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { DataSource } from 'typeorm';
 import { localJalaliDate } from '@fair-platform/calendar';
 import { type ReportWeekStart } from '../application/shadow-report-periods.js';
@@ -131,13 +132,47 @@ export class TelegramReporting {
   async setSettings(enabled: boolean, copyToManagement: boolean) {
     if (enabled && !this.bot.configured)
       throw new TelegramReportBlocked('BOT_NOT_CONFIGURED');
+    if (enabled && !this.source)
+      throw new TelegramReportBlocked('ADMIN_SOURCE_NOT_CONFIGURED');
+    if (enabled) {
+      const [sync] = await this.db.query<
+        { last_success_at: Date | null; last_error: string | null }[]
+      >(
+        'SELECT last_success_at,last_error FROM fair_telegram_sync_state WHERE id=1',
+      );
+      const syncedDay = sync?.last_success_at
+        ? this.day(new Date(sync.last_success_at))
+        : null;
+      const today = this.day();
+      if (
+        sync?.last_error ||
+        (syncedDay !== today && syncedDay !== previousJalaliDay(today))
+      )
+        throw new TelegramReportBlocked('ADMIN_SYNC_REQUIRED');
+    }
     const day = this.day();
-    await this.db.query(
-      `UPDATE fair_telegram_settings SET enabled=$1,copy_to_management=$2,
-       enabled_since_day=CASE WHEN $1::boolean AND NOT enabled THEN $3 ELSE enabled_since_day END,
-       changed_at=now() WHERE id=1`,
-      [enabled, copyToManagement, day],
-    );
+    await this.db.transaction(async (tx) => {
+      const [previous] = await tx.query<SettingsRow[]>(
+        'SELECT enabled FROM fair_telegram_settings WHERE id=1 FOR UPDATE',
+      );
+      if (!previous) throw new Error('TELEGRAM_SETTINGS_MISSING');
+      if (previous.enabled !== enabled) {
+        // Never revive an AUTO obligation from before this activation window.
+        // Keep the historical delivery row for the Owner to inspect/resend.
+        await tx.query(
+          `UPDATE fair_telegram_deliveries SET status='FAILED',
+            last_error='AUTO_DISABLED',claimed_until=NULL,updated_at=now()
+           WHERE kind='REPORT' AND requested_by='AUTO'
+             AND status IN ('PENDING','RETRY','SENDING')`,
+        );
+      }
+      await tx.query(
+        `UPDATE fair_telegram_settings SET enabled=$1,copy_to_management=$2,
+         enabled_since_day=CASE WHEN $1::boolean AND NOT enabled THEN $3 ELSE enabled_since_day END,
+         changed_at=now() WHERE id=1`,
+        [enabled, copyToManagement, day],
+      );
+    });
     await this.audit('SETTINGS', { enabled, copyToManagement });
     return this.status();
   }
@@ -302,6 +337,42 @@ export class TelegramReporting {
     });
   }
 
+  /** One explicitly selected private destination. No management fallback or copies. */
+  async testOne(adminId: string) {
+    if (!this.bot.configured)
+      throw new TelegramReportBlocked('BOT_NOT_CONFIGURED');
+    const [recipient] = await this.db.query<Recipient[]>(
+      `SELECT billing_admin_id::text,username,synced_chat_id::text,manual_chat_id::text,disabled
+       FROM fair_telegram_recipients
+       WHERE source_instance_id='primary' AND billing_admin_id=$1::bigint`,
+      [adminId],
+    );
+    if (!recipient || recipient.disabled)
+      throw new TelegramReportBlocked('ADMIN_NOT_AVAILABLE');
+    const chatId = recipient.manual_chat_id || recipient.synced_chat_id;
+    if (!chatId || chatId.startsWith('-'))
+      throw new TelegramReportBlocked('NO_PRIVATE_DESTINATION');
+    await this.db.transaction(async (tx) => {
+      await tx.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [
+        `fair-telegram-test-one-${chatId}`,
+      ]);
+      const [recent] = await tx.query<{ id: string }[]>(
+        `SELECT id::text FROM fair_telegram_deliveries
+         WHERE kind='TEST' AND chat_id=$1::bigint
+           AND created_at>now()-interval '30 seconds' LIMIT 1`,
+        [chatId],
+      );
+      if (recent) throw new TelegramReportBlocked('TEST_RATE_LIMITED');
+      await tx.query(
+        `INSERT INTO fair_telegram_deliveries(kind,target_role,chat_id,body,requested_by)
+         VALUES('TEST','ADMIN',$1::bigint,'تست','TEST')`,
+        [chatId],
+      );
+    });
+    await this.audit('TEST_ONE', { adminId });
+    return { queued: 1 };
+  }
+
   private async createStatement(
     adminId: string,
     period: TelegramPeriod,
@@ -316,7 +387,27 @@ export class TelegramReporting {
          AND period=$2 AND start_day=$3 AND end_day=$4`,
       [adminId, period, bounds.start, bounds.end],
     );
-    if (existing[0]) return existing[0];
+    if (existing[0]) {
+      // Older versions could materialize a snapshot before its day was fully
+      // verified. Never bypass current closure guards by reusing that row.
+      const [closure] = await this.db.query<
+        { days: string; pending: string; not_ready: string }[]
+      >(
+        `SELECT count(*)::text AS days,coalesce(sum(r.pending),0)::text AS pending,
+           count(*) FILTER(WHERE d.status<>'SHADOW_READY')::text AS not_ready
+         FROM fair_shadow_day_reports r JOIN fair_shadow_days d ON d.id=r.day_id
+         WHERE r.source='primary' AND r.admin=$1 AND r.day BETWEEN $2 AND $3`,
+        [adminId, bounds.start, bounds.end],
+      );
+      if (
+        !closure ||
+        Number(closure.days) !== jalaliSpanDays(bounds.start, bounds.end)
+      )
+        throw new TelegramReportBlocked('PERIOD_MISSING_DAILY_CLOSURES');
+      if (closure.pending !== '0' || closure.not_ready !== '0')
+        throw new TelegramReportBlocked('PERIOD_PENDING_REVIEW');
+      return existing[0];
+    }
 
     return this.db.transaction('REPEATABLE READ', async (tx) => {
       const already = await tx.query<StatementRow[]>(
@@ -331,20 +422,23 @@ export class TelegramReporting {
         {
           count: string;
           pending: string;
+          not_ready: string;
           amount: string;
           bytes: string;
         }[]
       >(
-        `SELECT count(*)::text AS count,coalesce(sum(pending),0)::text AS pending,
+        `SELECT count(*)::text AS count,coalesce(sum(r.pending),0)::text AS pending,
+          count(*) FILTER(WHERE d.status<>'SHADOW_READY')::text AS not_ready,
           coalesce(sum(amount_toman),0)::text AS amount,
           coalesce(sum(sold_bytes),0)::text AS bytes
-         FROM fair_shadow_day_reports WHERE source='primary'
-           AND admin=$1 AND day BETWEEN $2 AND $3`,
+         FROM fair_shadow_day_reports r
+         JOIN fair_shadow_days d ON d.id=r.day_id
+         WHERE r.source='primary' AND r.admin=$1 AND r.day BETWEEN $2 AND $3`,
         [adminId, bounds.start, bounds.end],
       );
       if (!aggregate || Number(aggregate.count) !== requiredDays)
         throw new TelegramReportBlocked('PERIOD_MISSING_DAILY_CLOSURES');
-      if (aggregate.pending !== '0')
+      if (aggregate.pending !== '0' || aggregate.not_ready !== '0')
         throw new TelegramReportBlocked('PERIOD_PENDING_REVIEW');
 
       const entries = await tx.query<{ bytes: string; count: string }[]>(
@@ -422,7 +516,11 @@ export class TelegramReporting {
     requestedBy: 'AUTO' | 'MANUAL' = 'MANUAL',
   ) {
     const settings = await this.getSettings();
-    if (!settings.enabled) throw new TelegramReportBlocked('TELEGRAM_DISABLED');
+    // The global switch controls the scheduler, not explicitly requested sends.
+    if (requestedBy === 'AUTO' && !settings.enabled)
+      throw new TelegramReportBlocked('TELEGRAM_AUTOMATION_DISABLED');
+    if (requestedBy === 'MANUAL' && !this.bot.configured)
+      throw new TelegramReportBlocked('BOT_NOT_CONFIGURED');
     const report =
       adminId === '0'
         ? (
@@ -459,18 +557,34 @@ export class TelegramReporting {
     ).filter(
       (target) =>
         scope === 'both' ||
-        (scope === 'admin'
-          ? target.role === 'ADMIN' ||
-            (!recipient?.synced_chat_id && !recipient?.manual_chat_id)
-          : target.role === 'LOG'),
+        (scope === 'admin' ? target.role === 'ADMIN' : target.role === 'LOG'),
     );
     if (!targets.length)
-      throw new TelegramReportBlocked('NO_DELIVERY_DESTINATION');
+      throw new TelegramReportBlocked(
+        scope === 'admin'
+          ? 'NO_PRIVATE_DESTINATION'
+          : 'NO_DELIVERY_DESTINATION',
+      );
     const queued: { role: string; chatId: string; status: string }[] = [];
     await this.db.transaction(async (tx) => {
       for (const target of targets) {
-        const [last] = await tx.query<{ status: string }[]>(
-          `SELECT status FROM fair_telegram_deliveries
+        if (requestedBy === 'MANUAL' && !settings.enabled) {
+          // A legacy AUTO row must not intercept an explicit manual request.
+          await tx.query(
+            `UPDATE fair_telegram_deliveries SET status='FAILED',
+              last_error='AUTO_SUPERSEDED',claimed_until=NULL,updated_at=now()
+             WHERE report_id=$1::bigint AND target_role=$2 AND requested_by='AUTO'
+               AND status IN ('PENDING','RETRY','SENDING')`,
+            [report.id, target.role],
+          );
+        }
+        const [last] = await tx.query<
+          {
+            status: string;
+            requested_by: string;
+          }[]
+        >(
+          `SELECT status,requested_by FROM fair_telegram_deliveries
            WHERE report_id=$1::bigint AND target_role=$2
            ORDER BY id DESC LIMIT 1`,
           [report.id, target.role],
@@ -478,7 +592,13 @@ export class TelegramReporting {
         if (
           last &&
           (['PENDING', 'SENDING', 'RETRY'].includes(last.status) ||
-            (!explicitResend && ['SENT', 'FAILED'].includes(last.status)))
+            (!explicitResend &&
+              ['SENT', 'FAILED'].includes(last.status) &&
+              !(
+                requestedBy === 'MANUAL' &&
+                last.requested_by === 'AUTO' &&
+                last.status === 'FAILED'
+              )))
         ) {
           queued.push({
             role: target.role,
@@ -512,20 +632,81 @@ export class TelegramReporting {
     return { reportId: report.id, deliveries: queued };
   }
 
-  async queueAll(period: TelegramPeriod, date: string) {
-    if ((await this.getSettings()).enabled !== true)
-      throw new TelegramReportBlocked('TELEGRAM_DISABLED');
+  async bulkPreview(period: TelegramPeriod, date: string) {
     const bounds = completePeriodBounds(date, period, this.weekStart);
     if (bounds.end >= this.day())
       throw new TelegramReportBlocked('PERIOD_NOT_CLOSED');
+    const admins = await this.db.query<
+      { admin: string; days: string; pending: string; not_ready: string }[]
+    >(
+      `SELECT r.admin,count(*)::text AS days,coalesce(sum(r.pending),0)::text AS pending,
+         count(*) FILTER(WHERE d.status<>'SHADOW_READY')::text AS not_ready
+       FROM fair_shadow_day_reports r JOIN fair_shadow_days d ON d.id=r.day_id
+       WHERE r.source='primary' AND r.day BETWEEN $1 AND $2
+       GROUP BY r.admin ORDER BY r.admin LIMIT 501`,
+      [bounds.start, bounds.end],
+    );
+    if (admins.length > MAX_CAMPAIGN_ADMINS)
+      throw new TelegramReportBlocked('TOO_MANY_ADMINS');
+    const recipients = await this.recipients();
+    const byId = new Map(recipients.map((row) => [row.adminId, row]));
+    const requiredDays = jalaliSpanDays(bounds.start, bounds.end);
+    const snapshot = admins.map(({ admin, days, pending, not_ready }) => {
+      const recipient = byId.get(admin);
+      const eligible =
+        Number(days) === requiredDays &&
+        pending === '0' &&
+        not_ready === '0' &&
+        !recipient?.disabled &&
+        Boolean(
+          recipient?.manualChatId || recipient?.syncedChatId || this.logChatId,
+        );
+      return {
+        admin,
+        days,
+        pending,
+        not_ready,
+        disabled: recipient?.disabled ?? false,
+        destination:
+          recipient?.manualChatId || recipient?.syncedChatId || this.logChatId,
+        eligible,
+      };
+    });
+    const ready = snapshot.filter((row) => row.eligible).length;
+    // A changed recipient/destination/closure invalidates the Owner's preview.
+    const settings = await this.getSettings();
+    const confirmationToken = createHash('sha256')
+      .update(
+        JSON.stringify([period, bounds, snapshot, settings.copy_to_management]),
+      )
+      .digest('hex');
+    return {
+      recipients: admins.length,
+      ready,
+      held: admins.length - ready,
+      confirmationToken,
+    };
+  }
+
+  async queueAll(
+    period: TelegramPeriod,
+    date: string,
+    confirmationToken: string,
+  ) {
+    if (!this.bot.configured)
+      throw new TelegramReportBlocked('BOT_NOT_CONFIGURED');
+    const preview = await this.bulkPreview(period, date);
+    if (preview.confirmationToken !== confirmationToken)
+      throw new TelegramReportBlocked('RECIPIENT_PREVIEW_CHANGED');
+    if (preview.ready === 0)
+      throw new TelegramReportBlocked('NO_ELIGIBLE_REPORTS');
+    const bounds = completePeriodBounds(date, period, this.weekStart);
     const admins = await this.db.query<{ admin: string }[]>(
       `SELECT DISTINCT admin FROM fair_shadow_day_reports
        WHERE source='primary' AND day BETWEEN $1 AND $2
        ORDER BY admin LIMIT 501`,
       [bounds.start, bounds.end],
     );
-    if (admins.length > MAX_CAMPAIGN_ADMINS)
-      throw new TelegramReportBlocked('TOO_MANY_ADMINS');
     let queued = 0;
     let held = 0;
     for (const { admin } of admins) {
@@ -580,7 +761,8 @@ export class TelegramReporting {
     this.scheduling = true;
     try {
       const settings = await this.getSettings();
-      if (!settings.enabled || !settings.enabled_since_day) return;
+      if (!settings.enabled || !settings.enabled_since_day || !this.source)
+        return;
       const today = this.day(now);
       // When upstream ID sync is configured, do not broadcast to stale cached
       // recipients after a missed or failed pre-report sync. An Owner can run
@@ -601,14 +783,16 @@ export class TelegramReporting {
           return;
       }
       const rows = await this.db.query<
-        { admin: string; day: string; pending: number }[]
+        { admin: string; day: string; pending: number; ready: boolean }[]
       >(
-        `SELECT admin,day,pending FROM fair_shadow_day_reports WHERE source='primary'
-         AND day>=$1 AND day<$2 ORDER BY day DESC,admin LIMIT 1000`,
+        `SELECT r.admin,r.day,r.pending,(d.status='SHADOW_READY') AS ready
+         FROM fair_shadow_day_reports r JOIN fair_shadow_days d ON d.id=r.day_id
+         WHERE r.source='primary' AND r.day>=$1 AND r.day<$2
+         ORDER BY r.day DESC,r.admin LIMIT 1000`,
         [settings.enabled_since_day, today],
       );
       for (const row of rows) {
-        if (row.pending > 0) {
+        if (row.pending > 0 || !row.ready) {
           await this.db.query(
             `INSERT INTO fair_telegram_held_days
              (source_instance_id,billing_admin_id,local_day)
@@ -680,16 +864,23 @@ export class TelegramReporting {
     const bounds = completePeriodBounds(date, period, this.weekStart);
     const expectedDays = jalaliSpanDays(bounds.start, bounds.end);
     const source = await this.db.query<
-      { admin: string; count: string; pending: string }[]
+      { admin: string; count: string; pending: string; not_ready: string }[]
     >(
-      `SELECT admin,count(*)::text AS count,sum(pending)::text AS pending
-       FROM fair_shadow_day_reports WHERE source='primary' AND day BETWEEN $1 AND $2
-       GROUP BY admin`,
+      `SELECT r.admin,count(*)::text AS count,sum(r.pending)::text AS pending,
+         count(*) FILTER(WHERE d.status<>'SHADOW_READY')::text AS not_ready
+       FROM fair_shadow_day_reports r JOIN fair_shadow_days d ON d.id=r.day_id
+       WHERE r.source='primary' AND r.day BETWEEN $1 AND $2
+       GROUP BY r.admin`,
       [bounds.start, bounds.end],
     );
     if (
       !source.length ||
-      source.some((r) => Number(r.count) !== expectedDays || r.pending !== '0')
+      source.some(
+        (r) =>
+          Number(r.count) !== expectedDays ||
+          r.pending !== '0' ||
+          r.not_ready !== '0',
+      )
     )
       return;
     const reports = await this.db.query<
@@ -790,15 +981,17 @@ export class TelegramReporting {
             chat_id: string;
             body: string;
             kind: string;
+            requested_by: string;
             role: string;
             attempts: number;
           }[]
         >(
-          `SELECT id::text,chat_id::text,body,kind,target_role AS role,attempts
+          `SELECT id::text,chat_id::text,body,kind,requested_by,target_role AS role,attempts
            FROM fair_telegram_deliveries WHERE
              ((status IN ('PENDING','RETRY') AND next_attempt_at<=now())
              OR (status='SENDING' AND claimed_until<now()))
-             AND (kind='TEST' OR $1::boolean)
+           AND (kind='TEST' OR requested_by='MANUAL'
+             OR (requested_by='AUTO' AND $1::boolean))
            ORDER BY CASE WHEN kind='TEST' THEN 0 WHEN target_role='ADMIN' THEN 1 ELSE 2 END,id
            LIMIT 30 FOR UPDATE SKIP LOCKED`,
           [settings.enabled],
@@ -824,6 +1017,18 @@ export class TelegramReporting {
         return { ...selected, attempts: selected.attempts + 1 };
       });
       if (!record) return false;
+      if (
+        record.requested_by === 'AUTO' &&
+        !(await this.getSettings()).enabled
+      ) {
+        await this.db.query(
+          `UPDATE fair_telegram_deliveries SET status='FAILED',
+             last_error='AUTO_DISABLED',claimed_until=NULL,updated_at=now()
+           WHERE id=$1::bigint AND status='SENDING'`,
+          [record.id],
+        );
+        return false;
+      }
       this.lastSendAt = now.getTime();
       this.chatLastSent.set(record.chat_id, now.getTime());
       if (record.role === 'LOG') this.lastGroupAt = now.getTime();
@@ -846,8 +1051,8 @@ export class TelegramReporting {
       await this.db.transaction(async (tx) => {
         await tx.query(
           `UPDATE fair_telegram_deliveries
-           SET status=$2,claimed_until=NULL,message_id=$3::bigint,
-             sent_at=CASE WHEN $2='SENT' THEN now() ELSE sent_at END,
+           SET status=$2::varchar,claimed_until=NULL,message_id=$3::bigint,
+             sent_at=CASE WHEN $2::varchar='SENT' THEN now() ELSE sent_at END,
              last_error=$4,next_attempt_at=now()+($5::int*interval '1 second'),
              updated_at=now() WHERE id=$1::bigint AND status='SENDING'`,
           [record.id, outcome, messageId, errorCode, delay],

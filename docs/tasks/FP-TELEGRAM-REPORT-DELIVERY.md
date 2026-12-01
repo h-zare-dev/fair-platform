@@ -56,6 +56,43 @@ days. Weekly/monthly sending must fail closed until the existing accounting
 source can demonstrate that *every* constituent day is complete, including
 legitimate zero-activity days. The delivery layer cannot fabricate zero-charge
 SHADOW closures; this is a visible status, not a silent partial statement.
+
+## Owner-approved manual-first correction (2026-12-01)
+
+The legacy reporting bot is still sending operational reports. The Owner
+explicitly requires **no automatic Fair Platform Telegram campaign** until
+they individually enable it after proving delivery to one selected manager.
+
+- The existing persisted `fair_telegram_settings.enabled` means **automatic
+  scheduler ON/OFF only**; its default stays false. No database or financial
+  schema migration is necessary. A logged-in Owner can deliberately queue a
+  single closed report or its resend while automatic sending stays OFF.
+- The single-manager report button targets only that manager's configured
+  destination, without an implicit copy or fallback to the management group.
+  A separately selected management delivery is still available through the
+  report history and the original explicit scope mechanism.
+- An Owner-only **single-manager test** sends precisely `تست` to a verified
+  private Telegram ID, never a fallback management group. The all-manager
+  `تست` campaign remains available only through an unmistakable confirmation.
+- The bulk-report button reads a **read-only, period-specific preview** of
+  recipient count, ready/held count and current destination identifiers.
+  The Owner confirms the actual count. The API rejects a stale preview token
+  if any previewed recipient, destination or closure state changes.
+- Pending/retrying/claimed **automatic** delivery obligations become auditable
+  `FAILED/AUTO_DISABLED` on each scheduler toggle, not silently sent on
+  re-activation. Manual requests and historical report snapshots are preserved;
+  the Owner can explicitly retry. Disabling the scheduler does not erase
+  already accepted Telegram messages or claim to retract an in-flight call.
+- Automatic sending starts at the configured `FAIR_TELEGRAM_SEND_TIME` only
+  for finalized periods after the new enable-day watermark. Keep
+  `FAIR_TELEGRAM_SYNC_TIME=23:50`. For production with verified SHADOW close
+  at **00:10 Asia/Tehran**, the Owner's proposed start is **00:20**; retain
+  **02:40** when the SHADOW close remains at the repo's **02:10** default.
+  Read both values from ENV. Never move the send time earlier than financial
+  finality or bypass a pending SHADOW day.
+
+This correction is an additive **application-only** PR; there are no new
+migrations, Docker service changes, production secrets or accounting rules.
 This Draft PR must not be approved for full weekly/monthly activation until an
 Owner-reviewed, immutable empty-day closure/coverage policy is implemented and
 tested. Do not weaken this check in the Telegram adapter to make totals look

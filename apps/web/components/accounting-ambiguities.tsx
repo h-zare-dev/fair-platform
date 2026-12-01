@@ -179,12 +179,39 @@ export function AccountingAmbiguities({
       setSaving(false);
     }
   }
+  async function sendResolvedDay(adminId: string, date: string) {
+    setSaving(true);
+    setError('');
+    try {
+      const response = await fetch('/api/v1/owner/telegram/reports/queue', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-fair-csrf': '1' },
+        body: JSON.stringify({
+          adminId,
+          period: 'day',
+          date,
+          scope: 'both',
+          resend: false,
+        }),
+        signal: AbortSignal.timeout(30000),
+      });
+      if (!response.ok)
+        throw new Error('گزارش هنوز آمادهٔ ارسال نیست یا تلگرام خاموش است.');
+      setRevision((v) => v + 1);
+    } catch (error) {
+      setError(
+        error instanceof Error ? error.message : 'ثبت ارسال ناموفق بود.',
+      );
+    } finally {
+      setSaving(false);
+    }
+  }
   return (
     <>
       <OwnerHeader active={reports ? 'reports' : 'dashboard'} />
       <main className="dashboard webhook-accounting" dir="rtl">
         <div className="stage">
-          حسابداری سایه · بدون صدور صورتحساب یا ارسال گزارش
+          حسابداری سایه · ارسال تلگرام فقط پس از فعال‌سازی Owner
         </div>
         <div className="intro">
           <div>
@@ -275,6 +302,7 @@ export function AccountingAmbiguities({
                   <th>مبلغ (تومان)</th>
                   {reports && <th>جمع مدیران انتخاب‌شده در بازه</th>}
                   <th>وضعیت</th>
+                  {!reports && <th>ارسال تلگرام</th>}
                 </tr>
               </thead>
               <tbody>
@@ -299,6 +327,19 @@ export function AccountingAmbiguities({
                             ? 'آمادهٔ ارسال'
                             : 'بدون ابهام ثبت‌شده'}
                     </td>
+                    {!reports && (
+                      <td>
+                        {d.pending === 0 && (
+                          <button
+                            className="secondary"
+                            disabled={saving || busy}
+                            onClick={() => void sendResolvedDay(d.admin, d.day)}
+                          >
+                            ارسال گزارش همین روز
+                          </button>
+                        )}
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>

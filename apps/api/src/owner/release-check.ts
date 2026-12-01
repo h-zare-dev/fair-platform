@@ -32,6 +32,7 @@ async function main() {
       'ReplaySourceIdentity1792500000000',
       'ShadowReview1792600000000',
       'GibReview1792700000000',
+      'TelegramReports1792800000000',
     ];
     const configuredMigrations = db.migrations
       .map((m) => m.name ?? m.constructor.name)
@@ -63,6 +64,7 @@ async function main() {
       'dist/owner/infrastructure/replay-source-identity-migration.js',
       'dist/owner/infrastructure/shadow-review-migration.js',
       'dist/owner/infrastructure/gib-review-migration.js',
+      'dist/owner/infrastructure/telegram-migration.js',
     ];
     const hashes: Record<string, string> = {};
     for (const file of files)

@@ -19,6 +19,9 @@ import { PasarguardAdminDirectory } from './infrastructure/admin-directory.js';
 import { PasarguardSecretAuthenticator } from './infrastructure/webhook-secret.js';
 import { PostgresShadowReader } from './infrastructure/shadow-reader.js';
 import { NightlyShadow } from './infrastructure/nightly-shadow.js';
+import { TelegramReporting } from './infrastructure/telegram-reporting.js';
+import { TelegramBotClient } from './infrastructure/telegram-client.js';
+import { TelegramAdminSource } from './infrastructure/telegram-admin-sync.js';
 import { PasarguardOpeningBaselineDirectory } from './infrastructure/opening-baseline-directory.js';
 import { PostgresOpeningBaseline } from './infrastructure/opening-baseline.js';
 import { PostgresReplayShadowJournal } from './infrastructure/replay-shadow-journal.js';
@@ -51,6 +54,27 @@ async function main() {
       FAIR_SHADOW_DELETE_CREDIT_ENABLED: z
         .enum(['true', 'false'])
         .default('false'),
+      FAIR_TELEGRAM_BOT_TOKEN_FILE: z.string().default(''),
+      FAIR_TELEGRAM_PASARGUARD_API_KEY_FILE: z.string().default(''),
+      FAIR_TELEGRAM_LOG_CHAT_ID: z
+        .string()
+        .regex(/^-?[1-9][0-9]{4,19}$/)
+        .optional(),
+      // Default follows the existing 02:10 SHADOW close. Owner can override via ENV.
+      FAIR_TELEGRAM_SEND_TIME: z.string().default('02:40'),
+      FAIR_TELEGRAM_SYNC_TIME: z.string().default('23:50'),
+      FAIR_TELEGRAM_SEND_INTERVAL_MS: z.coerce
+        .number()
+        .int()
+        .min(1200)
+        .max(60000)
+        .default(1500),
+      FAIR_TELEGRAM_GROUP_INTERVAL_MS: z.coerce
+        .number()
+        .int()
+        .min(3200)
+        .max(60000)
+        .default(4000),
     })
     .parse(process.env);
   const db = createOwnerDataSource(config.DATABASE_URL);
@@ -143,6 +167,23 @@ async function main() {
       config.FAIR_REPORT_WEEK_START_DAY,
     );
     const reportCalendar = parseReportCalendar(config.FAIR_REPORT_CALENDAR);
+    const telegram = new TelegramReporting(
+      db,
+      new TelegramBotClient(config.FAIR_TELEGRAM_BOT_TOKEN_FILE),
+      config.PASARGUARD_BASE_URL && config.FAIR_TELEGRAM_PASARGUARD_API_KEY_FILE
+        ? new TelegramAdminSource(
+            config.PASARGUARD_BASE_URL,
+            config.FAIR_TELEGRAM_PASARGUARD_API_KEY_FILE,
+          )
+        : null,
+      config.FAIR_TELEGRAM_LOG_CHAT_ID ?? null,
+      config.FAIR_TIME_ZONE,
+      reportWeekStart,
+      config.FAIR_TELEGRAM_SEND_TIME,
+      config.FAIR_TELEGRAM_SYNC_TIME,
+      config.FAIR_TELEGRAM_SEND_INTERVAL_MS,
+      config.FAIR_TELEGRAM_GROUP_INTERVAL_MS,
+    );
     const replayAudit = replayShadow
       ? new PostgresReplayShadowAudit(
           db,
@@ -175,6 +216,7 @@ async function main() {
       replayShadow,
       replayAudit,
       ingest?.webhookSecret,
+      telegram,
     );
     let processing = false;
     const ingestionLoop = setInterval(() => {
@@ -220,6 +262,30 @@ async function main() {
         });
     }, 60000);
     nightlyLoop.unref();
+    let telegramSchedulerBusy = false;
+    const telegramScheduleLoop = setInterval(() => {
+      if (telegramSchedulerBusy) return;
+      telegramSchedulerBusy = true;
+      void telegram
+        .schedulerTick()
+        .catch(() => console.error('TELEGRAM_SCHEDULE_FAILED'))
+        .finally(() => {
+          telegramSchedulerBusy = false;
+        });
+    }, 60000);
+    telegramScheduleLoop.unref();
+    let telegramDeliveryBusy = false;
+    const telegramDeliveryLoop = setInterval(() => {
+      if (telegramDeliveryBusy) return;
+      telegramDeliveryBusy = true;
+      void telegram
+        .dispatchOne()
+        .catch(() => console.error('TELEGRAM_DELIVERY_FAILED'))
+        .finally(() => {
+          telegramDeliveryBusy = false;
+        });
+    }, 1000);
+    telegramDeliveryLoop.unref();
     let baselineBusy = false;
     const baselineLoop = setInterval(() => {
       if (!openingBaseline || baselineBusy) return;
@@ -256,9 +322,18 @@ async function main() {
         clearInterval(ingestionLoop);
         clearInterval(rawCleanup);
         clearInterval(nightlyLoop);
+        clearInterval(telegramScheduleLoop);
+        clearInterval(telegramDeliveryLoop);
         clearInterval(baselineLoop);
         clearInterval(replayLoop);
-        while (processing || nightlyBusy || baselineBusy || replayBusy)
+        while (
+          processing ||
+          nightlyBusy ||
+          baselineBusy ||
+          replayBusy ||
+          telegramSchedulerBusy ||
+          telegramDeliveryBusy
+        )
           await new Promise((r) => setTimeout(r, 50));
         if (db.isInitialized) await db.destroy();
       });

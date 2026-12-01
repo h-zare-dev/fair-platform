@@ -468,6 +468,11 @@ export function CatalogManagement({
           <b>امنیت حساب</b>
           <small>تغییر رمز عبور</small>
         </a>
+        <a href="/settings/telegram">
+          <span aria-hidden="true">✉</span>
+          <b>تلگرام</b>
+          <small>گزارش‌ها و مقصد مدیران</small>
+        </a>
       </nav>
       {notice && (
         <div

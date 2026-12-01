@@ -41,6 +41,8 @@ expected_id=$(docker image inspect --format '{{.Id}}' "$(sed -n 's/^API_IMAGE=//
 running_id=$(docker inspect --format '{{.Image}}' fair-production-owner-api-1) || die 'Owner API is missing.'
 [[ "$expected_id" == "$running_id" ]] || die 'Running API differs from the pinned release.'
 docker volume inspect fair-production_postgres_data >/dev/null || die 'Database volume missing.'
+postgres_before=$(docker inspect --format '{{.Id}} {{range .Mounts}}{{if eq .Destination "/var/lib/postgresql/data"}}{{.Name}}{{end}}{{end}}' fair-production-postgres-1) || die 'Running PostgreSQL missing.'
+[[ "$postgres_before" == *' fair-production_postgres_data' ]] || die 'PostgreSQL is not mounted on the existing production volume.'
 
 if [[ -f "$site" ]]; then
   [[ ! -L "$site" && $(stat -c %u "$site") == 0 && $(stat -c %a "$site") == 600 ]] || die 'Unsafe site.env.'
@@ -93,6 +95,23 @@ if [[ -f "$schedule" ]]; then
   old_compose+=(--env-file "$schedule")
   new_compose+=(--env-file "$schedule")
 fi
+telegram="$settings/telegram.env"
+if [[ -e "$telegram" || -L "$telegram" ]]; then
+  [[ -f "$telegram" && ! -L "$telegram" && $(stat -c '%u:%a' "$telegram") == 0:600 ]] || die 'Unsafe telegram.env.'
+  [[ -d "$settings/secrets" && ! -L "$settings/secrets" && $(stat -c '%u:%a' "$settings/secrets") == 0:700 ]] || die 'Unsafe Telegram secrets directory.'
+  python3 "$candidate/scripts/production/telegram-env-check.py" "$telegram" "$settings/directory.env" >/dev/null || die 'Telegram ENV failed validation.'
+  [[ -f "$candidate/docker/production/compose.telegram.yml" ]] || die 'Telegram overlay missing from candidate.'
+  for name in telegram_bot_token pasarguard_admin_api_key; do
+    secret="$settings/secrets/$name"
+    [[ -f "$secret" && ! -L "$secret" && $(stat -c '%u:%g:%a' "$secret") == 1000:1000:600 ]] || die 'Unsafe or unreadable Telegram secret.'
+  done
+  read -r -p 'Mount separately provisioned Telegram credentials (reporting remains OFF until Owner enables it)? [y/N]: ' telegram_approval
+  [[ "$telegram_approval" == [yY] || "$telegram_approval" == [yY][eE][sS] ]] || die 'Telegram credentials not approved.'
+  new_compose+=(--env-file "$telegram" -f "$candidate/docker/production/compose.telegram.yml")
+  if [[ -f "$previous/docker/production/compose.telegram.yml" ]]; then
+    old_compose+=(--env-file "$telegram" -f "$previous/docker/production/compose.telegram.yml")
+  fi
+fi
 "${new_compose[@]}" config --quiet || die 'Candidate Compose invalid.'
 
 printf 'Creating a local database dump before updating containers...\n'
@@ -106,7 +125,13 @@ if [[ "$migration" == gib-review ]]; then
   read -r -p 'Apply the additive per-GiB SHADOW review migration [y/N]: ' schema_approval
   [[ "$schema_approval" == [yY] || "$schema_approval" == [yY][eE][sS] ]] || die 'Migration declined.'
   "${new_compose[@]}" run --rm --no-deps -T migrate node dist/owner/cli.js migrate-gib-review || die 'Review migration failed.'
+elif [[ "$migration" == telegram-reports ]]; then
+  read -r -p 'Apply the reviewed additive Telegram-only migration (never alter existing SHADOW accounting)? [y/N]: ' schema_approval
+  [[ "$schema_approval" == [yY] || "$schema_approval" == [yY][eE][sS] ]] || die 'Telegram migration declined.'
+  "${new_compose[@]}" run --rm --no-deps -T migrate node dist/owner/cli.js migrate-telegram-reports || die 'Telegram migration failed; operator reconciliation required.'
 fi
+postgres_after_migration=$(docker inspect --format '{{.Id}} {{range .Mounts}}{{if eq .Destination "/var/lib/postgresql/data"}}{{.Name}}{{end}}{{end}}' fair-production-postgres-1) || die 'PostgreSQL missing after migration.'
+[[ "$postgres_before" == "$postgres_after_migration" ]] || die 'PostgreSQL identity/volume changed; operator reconciliation required.'
 
 backup_manifest="$settings/release-$old_sha.env"
 if [[ -e "$backup_manifest" ]]; then
@@ -128,6 +153,8 @@ rollback() {
 trap 'rollback' EXIT
 trap 'exit 130' INT TERM
 "${new_compose[@]}" up -d --no-deps --wait owner-api web caddy || die 'New release unhealthy; rolling back.'
+postgres_after_startup=$(docker inspect --format '{{.Id}} {{range .Mounts}}{{if eq .Destination "/var/lib/postgresql/data"}}{{.Name}}{{end}}{{end}}' fair-production-postgres-1) || die 'PostgreSQL missing after app startup.'
+[[ "$postgres_before" == "$postgres_after_startup" ]] || die 'PostgreSQL identity/volume changed; operator reconciliation required.'
 mv -f -- "$pending" "$release"
 active_tmp=$(mktemp "$settings/.active-bundle.XXXXXXXX")
 printf '%s\n' "$candidate" > "$active_tmp"

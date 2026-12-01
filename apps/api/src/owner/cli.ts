@@ -26,6 +26,7 @@ async function main() {
       'cleanup',
       'migrate',
       'migrate-gib-review',
+      'migrate-telegram-reports',
       'seed',
       'import-private-replay-identities',
       'import-replay-archive',
@@ -43,7 +44,14 @@ async function main() {
       await passwords.hash(randomUUID()),
     );
     if (command === 'migrate') await db.runMigrations({ transaction: 'all' });
-    else if (command === 'migrate-gib-review') {
+    else if (
+      command === 'migrate-gib-review' ||
+      command === 'migrate-telegram-reports'
+    ) {
+      const expected =
+        command === 'migrate-gib-review'
+          ? 'GibReview1792700000000'
+          : 'TelegramReports1792800000000';
       const applied: { name: string }[] = await db.query(
         'SELECT name FROM migrations',
       );
@@ -52,8 +60,11 @@ async function main() {
         (n) => !applied.some((r) => r.name === n),
       );
       if (
+        configured.at(-1) !== expected ||
+        new Set(configured).size !== configured.length ||
+        new Set(applied.map((r) => r.name)).size !== applied.length ||
         applied.some((r) => !configured.includes(r.name)) ||
-        pending.some((n) => n !== 'GibReview1792700000000')
+        pending.some((n) => n !== expected)
       )
         throw new Error('UNEXPECTED_SCHEMA');
       if (pending.length) await db.runMigrations({ transaction: 'all' });

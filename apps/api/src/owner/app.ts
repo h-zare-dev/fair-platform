@@ -32,6 +32,10 @@ import {
 } from './infrastructure/catalog-store.js';
 import type { OwnerAuth } from './application/auth.js';
 import type { PostgresShadowReader } from './infrastructure/shadow-reader.js';
+import {
+  TelegramReportBlocked,
+  type TelegramReporting,
+} from './infrastructure/telegram-reporting.js';
 import { STATIC_CATALOG_SHAPES } from './application/static-catalog-bootstrap.js';
 import {
   OpeningBaselineBusy,
@@ -136,6 +140,16 @@ const directoryQuery = z
       .default(25),
   })
   .strict();
+const telegramDay = z.string().refine((value) => {
+  try {
+    parseJalaliDate(value);
+    return true;
+  } catch {
+    return false;
+  }
+});
+const telegramPeriod = z.enum(['day', 'week', 'month']);
+const telegramChatId = z.string().regex(/^-?[1-9][0-9]{4,19}$/);
 const catalogAssignment = z
   .object({
     sourceInstanceId: source,
@@ -258,6 +272,7 @@ export async function createOwnerApi(
   replayShadow?: PostgresReplayShadowJournal,
   replayAudit?: PostgresReplayShadowAudit,
   webhookSecret?: string,
+  telegram?: TelegramReporting,
 ): Promise<NestFastifyApplication> {
   const operations = new OwnerOperations(reader);
   async function requireOwner(req: FastifyRequest) {
@@ -268,6 +283,22 @@ export async function createOwnerApi(
     const parsed = schema.safeParse(raw);
     if (!parsed.success) throw new HttpException('Invalid request', 400);
     return parsed.data;
+  }
+  async function telegramWrite<T>(
+    req: FastifyRequest,
+    schema: z.ZodType<T>,
+    task: (value: T) => Promise<unknown>,
+  ) {
+    csrf(req);
+    await requireOwner(req);
+    if (!telegram) throw new HttpException('TELEGRAM_UNAVAILABLE', 503);
+    try {
+      return await task(input(schema, req.body));
+    } catch (error) {
+      if (error instanceof TelegramReportBlocked)
+        throw new HttpException(error.code, 409);
+      throw error;
+    }
   }
   async function priceWrite<T>(
     req: FastifyRequest,
@@ -318,6 +349,105 @@ export async function createOwnerApi(
     `${COOKIE}=${token}; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=${maxAge}`;
   @Controller('api/v1/owner')
   class OwnerController {
+    @Get('telegram/status') async telegramStatus(@Req() req: FastifyRequest) {
+      await requireOwner(req);
+      if (!telegram) throw new HttpException('TELEGRAM_UNAVAILABLE', 503);
+      return telegram.status();
+    }
+    @Get('telegram/recipients') async telegramRecipients(
+      @Req() req: FastifyRequest,
+    ) {
+      await requireOwner(req);
+      if (!telegram) throw new HttpException('TELEGRAM_UNAVAILABLE', 503);
+      return telegram.recipients();
+    }
+    @Post('telegram/settings') async telegramSettings(
+      @Req() req: FastifyRequest,
+    ) {
+      return telegramWrite(
+        req,
+        z
+          .object({
+            enabled: z.boolean(),
+            copyToManagement: z.boolean(),
+          })
+          .strict(),
+        (v) => telegram!.setSettings(v.enabled, v.copyToManagement),
+      );
+    }
+    @Post('telegram/connection-test') async telegramConnectionTest(
+      @Req() req: FastifyRequest,
+    ) {
+      return telegramWrite(req, z.object({}).strict(), () =>
+        telegram!.connectionTest(),
+      );
+    }
+    @Post('telegram/sync') async telegramSync(@Req() req: FastifyRequest) {
+      return telegramWrite(req, z.object({}).strict(), () =>
+        telegram!.syncAdmins(true),
+      );
+    }
+    @Post('telegram/override') async telegramOverride(
+      @Req() req: FastifyRequest,
+    ) {
+      return telegramWrite(
+        req,
+        z
+          .object({
+            adminId: decimal,
+            chatId: telegramChatId.nullable(),
+          })
+          .strict(),
+        (v) => telegram!.override(v.adminId, v.chatId),
+      );
+    }
+    @Post('telegram/test-all') async telegramTestAll(
+      @Req() req: FastifyRequest,
+    ) {
+      return telegramWrite(
+        req,
+        z.object({ confirm: z.literal('تست') }).strict(),
+        () => telegram!.testAll(),
+      );
+    }
+    @Get('telegram/reports/history') async telegramHistory(
+      @Req() req: FastifyRequest,
+    ) {
+      await requireOwner(req);
+      if (!telegram) throw new HttpException('TELEGRAM_UNAVAILABLE', 503);
+      const q = input(
+        z.object({ period: telegramPeriod, date: telegramDay }).strict(),
+        req.query,
+      );
+      return telegram.deliveryHistory(q.period, q.date);
+    }
+    @Post('telegram/reports/queue') async telegramQueue(
+      @Req() req: FastifyRequest,
+    ) {
+      return telegramWrite(
+        req,
+        z
+          .object({
+            adminId: decimal,
+            period: telegramPeriod,
+            date: telegramDay,
+            scope: z.enum(['admin', 'log', 'both']).default('both'),
+            resend: z.boolean().default(false),
+          })
+          .strict(),
+        (v) =>
+          telegram!.queueOne(v.adminId, v.period, v.date, v.scope, v.resend),
+      );
+    }
+    @Post('telegram/reports/queue-all') async telegramQueueAll(
+      @Req() req: FastifyRequest,
+    ) {
+      return telegramWrite(
+        req,
+        z.object({ period: telegramPeriod, date: telegramDay }).strict(),
+        (v) => telegram!.queueAll(v.period, v.date),
+      );
+    }
     @Post('settings/webhook/credential') async webhookCredential(
       @Req() req: FastifyRequest,
       @Res({ passthrough: true }) reply: FastifyReply,

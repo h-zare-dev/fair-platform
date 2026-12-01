@@ -65,6 +65,17 @@ Correlation uses stable user identity, source event timestamps, relevant state c
 ## Reporting
 **Approved future architecture, not current Worker implementation:** receive and normalize webhooks durably as they arrive, but perform **no financial pricing/ledger posting during the day**. A configurable nightly job freezes each admin's **end-of-day local group/pricing context**, correlates verified operations, and posts immutable per-admin/day transactions and a daily snapshot in a single idempotent closure. An unresolved exception holds **only that date**; later dates may independently finalize/send. Weekly/monthly reports aggregate only finalized daily amounts and wait for all constituent days, without revisiting current pricing or raw events. Delivered/finalized reports are not silently overwritten, regenerated or re-rated; explicit future adjustments need a new audited record. See [nightly design](tasks/FP-ACCOUNTING-NIGHTLY-SETTLEMENT-DRAFT.md).
 
+**2026-12-01 Telegram Draft implementation:** An Owner-only Telegram adapter
+reads immutable `fair_shadow_day_reports`, materializes hashed report messages,
+and writes per-destination delivery obligations and append-only attempts to
+PostgreSQL. A separately paced dispatcher calls the Telegram Bot API; transient
+errors and delivery acknowledgements never alter the source ledger. Recipients
+are cached from PasarGuard's read-only `GET /api/admins` API and Owner manual
+overrides. This remains **opt-in** (persistent default OFF, optional Compose
+overlay/secrets). No calendar or settlement policy is copied from Pasarjew.
+See [Telegram task](tasks/FP-TELEGRAM-REPORT-DELIVERY.md) for missing zero-day
+closure evidence and final release gates.
+
 ## Reconciliation
 Pasarguard API reconciliation is intentionally **not part of v1.0**. The architecture must leave room for v1.1+ reconciliation without coupling accounting to direct Pasarguard DB access.
 

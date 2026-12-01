@@ -5,6 +5,7 @@ import { OwnerHeader } from './owner-header';
 import { ReportAdminFilter } from './report-admin-filter';
 import { ReportDateRangePicker } from './report-date-range-picker';
 import { formatGiB, formatInteger } from '../lib/traffic';
+import { TelegramReportDelivery } from './telegram-report-delivery';
 
 const views = {
   admins: 'مدیران',
@@ -93,7 +94,7 @@ export function WebhookReports() {
       <OwnerHeader active="reports" />
       <main className="dashboard webhook-accounting" dir="rtl">
         <div className="stage">
-          حسابداری سایه · بدون صدور صورتحساب یا ارسال گزارش
+          حسابداری سایه · ارسال تلگرام فقط پس از فعال‌سازی Owner
         </div>
         <div className="intro">
           <h1>گزارش‌های جامع حسابداری</h1>
@@ -279,6 +280,11 @@ export function WebhookReports() {
             </button>
           </div>
         </section>
+        <TelegramReportDelivery
+          adminId={admin}
+          selectedDate={from}
+          view={view}
+        />
       </main>
     </>
   );

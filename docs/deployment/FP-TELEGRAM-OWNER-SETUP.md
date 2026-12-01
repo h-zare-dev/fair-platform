@@ -109,6 +109,12 @@ the manager read it. A blocked bot or wrong chat ID is visible as `FAILED`.
 1. Keep PR **Draft** until all code checks pass and unresolved business blockers
    (including zero-activity closure evidence for weekly/monthly reporting) are
    explicitly accepted. Merging this PR is **not** an authorization to deploy.
+   CI now includes a disposable PostgreSQL 17 rehearsal that creates the entire
+   **pre-Telegram** migration history, seeds synthetic completed and pending
+   SHADOW days plus source and replay evidence, snapshots hashes and row counts
+   for **every existing table**, migrates to Telegram, and asserts all old
+   logical row contents and daily financial views remain unchanged. No private
+   production dump is fetched by PR workflows or committed as a fixture.
 2. Verify an **off-server, recoverable backup** and a restore rehearsal to an
    isolated throwaway PostgreSQL instance; record database name, row counts for
    SHADOW accounting/day reports, and immutable day totals **before** migration.
@@ -132,3 +138,11 @@ restore on a disposable copy. The Owner must still explicitly approve each
 live operation. Never `docker compose down -v`, rename the Compose project,
 invoke a fresh installer on an existing volume, or run `typeorm migration:revert`
 on production.
+
+**Private database rehearsal:** A real-data restore test, if authorized, must
+run against an **isolated disposable copy** in an Owner-controlled private
+environment. Never upload an unredacted PostgreSQL dump (owner logins,
+password hashes, webhook payloads, subscription URLs, customer identifiers)
+to a public repository, PR, Actions artifact, workflow log or ChatGPT chat.
+An anonymized test fixture is suitable for a regular GitHub PR/CI job; keep any
+original encrypted backup and decryption key out of the workflow entirely.

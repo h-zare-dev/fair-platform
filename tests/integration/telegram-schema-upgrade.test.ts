@@ -86,9 +86,17 @@ it('rehearses Telegram-only upgrade on a populated pre-Telegram SHADOW database'
     expect(names).toContain('fair_shadow_items');
     expect(names).toContain('fair_replay_shadow_days');
     const before = await snapshot(previous, names);
-    const reportsBefore = await previous.query(
-      'SELECT * FROM fair_shadow_day_reports ORDER BY source,admin,day',
-    );
+    const reportsBefore = await previous.query<
+      {
+        source: string;
+        admin: string;
+        day: string;
+        day_id: string;
+        amount_toman: string;
+        sold_bytes: string;
+        pending: number;
+      }[]
+    >('SELECT * FROM fair_shadow_day_reports ORDER BY source,admin,day');
     expect(reportsBefore).toEqual([
       expect.objectContaining({
         admin: '17',

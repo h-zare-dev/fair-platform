@@ -6,18 +6,29 @@ import { shadowReasons as names } from '../lib/shadow-reasons';
 import { OwnerHeader } from './owner-header';
 import { formatGiB, formatInteger, formatUtc } from '../lib/traffic';
 
-interface Summary {
-  closedDays: string;
-  pendingDays: string;
-  ambiguityCount: string;
-  chargeCount: string;
-  lateCount: string;
-}
+const diagnosticText: Record<string, string> = {
+  MULTIPLE_CHANGES:
+    'در زمان بستن روز، بیش از دو رویداد ویرایش یا ریست برای این حساب وجود داشت.',
+  NO_SINGLE_PAIR: 'در زمان بستن روز دقیقاً یک ویرایش و یک ریست وجود نداشت.',
+  SOURCE_REVIEW: 'حداقل یکی از دو وبهوک برای بررسی حسابداری آماده نبود.',
+  PAIR_WINDOW: 'فاصلهٔ دو رویداد بیش از پنج دقیقه است.',
+  DURATION_CONFLICT: 'وبهوک‌ها دو مدت متفاوت ثبت کرده‌اند.',
+  CHECK_CLOSE_TARIFF:
+    'در زمان بستن روز، نرخ گیگی یکتا برای این مدیر یافت نشد. تخصیص تعرفه و عضویت مدیر در آن تاریخ را بررسی کنید.',
+  CHECK_CLOSE_PAIR:
+    'یک ویرایش و یک ریست در بازه پیدا شد. علت دقیق در ثبت قدیمی ذخیره نشده است.',
+};
 interface Case {
   eventId: string;
   accountId: string;
+  rateAssignmentId: string | null;
+  rateTomanPerGib: string | null;
+  accountName: string | null;
+  ownerName: string | null;
+  actorName: string | null;
   action: string;
   code: string;
+  diagnostic?: string;
   sourceInstanceId: string;
   billingAdminId: string;
   localDay: string;
@@ -58,7 +69,6 @@ export function AccountingAmbiguities({
   const [period, setPeriod] = useState('day');
   const [reportOffset, setReportOffset] = useState(0);
   const [offset, setOffset] = useState(0);
-  const [summary, setSummary] = useState<Summary | null>(null);
   const [page, setPage] = useState<Page>({ rows: [], nextOffset: null });
   const [selected, setSelected] = useState<string[]>([]);
   const [packageId, setPackageId] = useState('');
@@ -67,6 +77,7 @@ export function AccountingAmbiguities({
     {
       source: string;
       admin: string;
+      ownerName?: string | null;
       day: string;
       amountToman: string;
       soldBytes: string;
@@ -89,20 +100,14 @@ export function AccountingAmbiguities({
       offset: String(offset),
       limit: '25',
     });
-    const counts = new URLSearchParams(
-      applied.source ? { source: applied.source } : {},
-    );
     void Promise.all([
-      reports
-        ? null
-        : get<Summary>(`/api/v1/owner/operations/accounting/summary?${counts}`),
       reports
         ? { rows: [], nextOffset: null }
         : get<Page>(
             `/api/v1/owner/operations/accounting/ambiguities?${params}`,
           ),
       get<typeof days>(
-        `/api/v1/owner/operations/accounting/days?${new URLSearchParams({ ...Object.fromEntries(params), period, offset: String(reportOffset) })}`,
+        `/api/v1/owner/operations/accounting/${reports ? 'days' : 'ambiguity-days'}?${new URLSearchParams({ ...Object.fromEntries(params), ...(reports ? { period } : {}), limit: '26', offset: String(reportOffset) })}`,
       ),
       reports
         ? { packages: [] }
@@ -110,11 +115,10 @@ export function AccountingAmbiguities({
             `/api/v1/owner/catalog/config?source=${encodeURIComponent(applied.source || 'primary')}`,
           ),
     ])
-      .then(([s, p, daily, catalog]) => {
+      .then(([p, daily, catalog]) => {
         if (active) {
           setDays(daily);
           setPackages(catalog.packages);
-          setSummary(s);
           setPage(p);
         }
       })
@@ -131,7 +135,24 @@ export function AccountingAmbiguities({
       active = false;
     };
   }, [applied, offset, revision, period, reportOffset, reports]);
-  async function decide(chosen: string | null) {
+  const selection = page.rows.filter((r) => selected.includes(r.eventId));
+  const first = selection[0];
+  const rate =
+    first?.rateAssignmentId &&
+    first.rateTomanPerGib &&
+    BigInt(first.dataLimitBytes) > 0n &&
+    selection.every(
+      (r) =>
+        r.accountId === first.accountId &&
+        r.billingAdminId === first.billingAdminId &&
+        r.localDay === first.localDay &&
+        r.sourceInstanceId === first.sourceInstanceId &&
+        r.dataLimitBytes === first.dataLimitBytes &&
+        r.rateAssignmentId === first.rateAssignmentId,
+    )
+      ? first
+      : null;
+  async function decide(chosen: string | null, rateAssignmentId?: string) {
     setSaving(true);
     setError('');
     try {
@@ -144,6 +165,7 @@ export function AccountingAmbiguities({
             id: crypto.randomUUID(),
             eventIds: selected,
             packageId: chosen,
+            rateAssignmentId,
           }),
         },
       );
@@ -220,43 +242,28 @@ export function AccountingAmbiguities({
             {error}
           </div>
         )}
-        {!reports && (
-          <div className="kpis">
-            {(
-              [
-                ['روزهای پردازش‌شده', summary?.closedDays],
-                ['روزهای متوقف‌شده', summary?.pendingDays],
-                ['ابهامات شبانه', summary?.ambiguityCount],
-                ['رویدادهای دیرهنگام', summary?.lateCount],
-              ] as [string, string | undefined][]
-            ).map(([title, value]) => (
-              <section className="kpi" key={title}>
-                <h2>{title}</h2>
-                <p className="number">
-                  {busy ? '…' : value ? formatInteger(value) : '—'}
-                </p>
-              </section>
-            ))}
-          </div>
-        )}
         <section className="table-card statement-card">
           <div className="section-heading">
-            <h2>صورتحساب وبهوک</h2>
-            <label>
-              بازه{' '}
-              <select
-                aria-label="بازه"
-                value={period}
-                onChange={(e) => {
-                  setPeriod(e.target.value);
-                  setReportOffset(0);
-                }}
-              >
-                <option value="day">روزانه</option>
-                <option value="week">هفتگی</option>
-                <option value="month">ماهانه</option>
-              </select>
-            </label>
+            <h2>
+              {reports ? 'صورتحساب وبهوک' : 'خلاصهٔ روزهای دارای سابقهٔ ابهام'}
+            </h2>
+            {reports && (
+              <label>
+                بازه{' '}
+                <select
+                  aria-label="بازه"
+                  value={period}
+                  onChange={(e) => {
+                    setPeriod(e.target.value);
+                    setReportOffset(0);
+                  }}
+                >
+                  <option value="day">روزانه</option>
+                  <option value="week">هفتگی</option>
+                  <option value="month">ماهانه</option>
+                </select>
+              </label>
+            )}
           </div>
           <div className="table-scroll">
             <table>
@@ -266,27 +273,31 @@ export function AccountingAmbiguities({
                   <th>مدیر</th>
                   <th>حجم تأییدشده</th>
                   <th>مبلغ (تومان)</th>
-                  <th>جمع مدیران انتخاب‌شده در بازه</th>
+                  {reports && <th>جمع مدیران انتخاب‌شده در بازه</th>}
                   <th>وضعیت</th>
                 </tr>
               </thead>
               <tbody>
-                {days.map((d) => (
+                {days.slice(0, 25).map((d) => (
                   <tr key={JSON.stringify([d.source, d.admin, d.day])}>
                     <td>{d.day}</td>
-                    <td>{formatInteger(d.admin)}</td>
+                    <td>{d.ownerName || formatInteger(d.admin)}</td>
                     <td>{formatGiB(d.soldBytes)}</td>
                     <td>{formatInteger(d.amountToman)}</td>
-                    <td>
-                      {formatGiB(d.periodSoldBytes)} ·{' '}
-                      {formatInteger(d.periodAmountToman)} تومان
-                    </td>
+                    {reports && (
+                      <td>
+                        {formatGiB(d.periodSoldBytes)} ·{' '}
+                        {formatInteger(d.periodAmountToman)} تومان
+                      </td>
+                    )}
                     <td>
                       {d.pending
                         ? `جمع موقت · ${formatInteger(String(d.pending))} مورد در انتظار تصمیم`
-                        : period === 'day'
-                          ? 'آمادهٔ ارسال'
-                          : 'بدون ابهام ثبت‌شده'}
+                        : !reports
+                          ? 'رفع ابهام شده'
+                          : period === 'day'
+                            ? 'آمادهٔ ارسال'
+                            : 'بدون ابهام ثبت‌شده'}
                     </td>
                   </tr>
                 ))}
@@ -297,7 +308,9 @@ export function AccountingAmbiguities({
             <p className="empty">
               {busy
                 ? 'در حال بارگیری…'
-                : 'صورتحسابی برای این بازه ثبت نشده است.'}
+                : reports
+                  ? 'صورتحسابی برای این بازه ثبت نشده است.'
+                  : 'روزی با سابقهٔ ابهام برای این فیلتر پیدا نشد.'}
             </p>
           )}
           <div className="statement-pagination">
@@ -308,7 +321,7 @@ export function AccountingAmbiguities({
               قبلی
             </button>
             <button
-              disabled={busy || days.length < 25}
+              disabled={busy || days.length <= 25}
               onClick={() => setReportOffset(reportOffset + 25)}
             >
               بعدی
@@ -320,26 +333,49 @@ export function AccountingAmbiguities({
             <section className="table-card">
               <div className="section-heading">
                 <h2>موارد نیازمند بررسی</h2>
-                <label>
-                  بسته{' '}
-                  <select
-                    value={packageId}
-                    onChange={(e) => setPackageId(e.target.value)}
+                {rate && (
+                  <button
+                    disabled={saving || busy}
+                    onClick={() => void decide(null, rate.rateAssignmentId!)}
                   >
-                    <option value="">انتخاب بسته</option>
-                    {packages.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <button
-                  disabled={busy || saving || !selected.length || !packageId}
-                  onClick={() => void decide(packageId)}
-                >
-                  ثبت یک بسته
-                </button>
+                    تأیید یک تمدید · {formatGiB(rate.dataLimitBytes)} ×{' '}
+                    {formatInteger(rate.rateTomanPerGib!)} تومان ={' '}
+                    {formatInteger(
+                      (BigInt(rate.dataLimitBytes) *
+                        BigInt(rate.rateTomanPerGib!) +
+                        1073741823n) /
+                        1073741824n,
+                    )}{' '}
+                    تومان
+                  </button>
+                )}
+                {packages.length > 0 && (
+                  <>
+                    {' '}
+                    <label>
+                      بسته{' '}
+                      <select
+                        value={packageId}
+                        onChange={(e) => setPackageId(e.target.value)}
+                      >
+                        <option value="">انتخاب بسته</option>
+                        {packages.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.name}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <button
+                      disabled={
+                        busy || saving || !selected.length || !packageId
+                      }
+                      onClick={() => void decide(packageId)}
+                    >
+                      ثبت یک بسته
+                    </button>
+                  </>
+                )}
                 <button
                   disabled={busy || saving || !selected.length}
                   onClick={() => void decide(null)}
@@ -360,9 +396,10 @@ export function AccountingAmbiguities({
                     <thead>
                       <tr>
                         <th>انتخاب</th>
+                        <th>حساب و عملیات</th>
                         <th>نوع ابهام</th>
-                        <th>روز و مدیر</th>
-                        <th>پکیج</th>
+                        <th>مدیر مالک و روز</th>
+                        <th>حجم و مدت</th>
                         <th>زمان رویداد</th>
                         <th>شناسهٔ رویداد</th>
                       </tr>
@@ -387,22 +424,44 @@ export function AccountingAmbiguities({
                             />
                           </td>
                           <td>
-                            <strong>{names[item.code] ?? item.code}</strong>
-                            <small dir="ltr">
-                              {item.action} · {item.accountId}
+                            <strong>
+                              <bdi>
+                                {item.accountName || 'نام کاربری ثبت نشده'}
+                              </bdi>
+                            </strong>
+                            <small>
+                              شناسهٔ حساب: {formatInteger(item.accountId)}
+                            </small>
+                            <small>
+                              {item.action === 'user_updated'
+                                ? 'ویرایش کاربر'
+                                : item.action === 'data_usage_reset'
+                                  ? 'بازنشانی مصرف'
+                                  : item.action}
                             </small>
                           </td>
                           <td>
-                            {item.localDay}
+                            <strong>{names[item.code] ?? item.code}</strong>
+                            {item.diagnostic && (
+                              <small>{diagnosticText[item.diagnostic]}</small>
+                            )}
                             <small>
-                              مدیر: {formatInteger(item.billingAdminId)}
+                              انجام‌دهنده:{' '}
+                              <bdi>{item.actorName || 'ثبت نشده'}</bdi>
                             </small>
+                          </td>
+                          <td>
+                            <strong>
+                              <bdi>{item.ownerName || 'نام مدیر ثبت نشده'}</bdi>{' '}
+                              ({formatInteger(item.billingAdminId)})
+                            </strong>
+                            <small>{item.localDay}</small>
                           </td>
                           <td>
                             {formatGiB(item.dataLimitBytes)}
                             <small>
                               {item.durationDays === null
-                                ? 'مدت نامشخص'
+                                ? 'مدت روزانه در رویداد مشخص نیست'
                                 : `${formatInteger(item.durationDays)} روز`}
                             </small>
                           </td>

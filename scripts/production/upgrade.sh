@@ -26,7 +26,7 @@ new_sha=$(cat "$candidate/REVISION")
 
 # A generic no-data-loss update cannot safely roll back an unknown SQL migration.
 # Require a separate reviewed migration procedure if schema/grants/PostgreSQL change.
-python3 "$candidate/scripts/production/bundle-check.py" "$candidate" "$previous" "$old_sha" || die 'SCHEMA_OR_POSTGRES_CHANGED or active bundle cannot be verified.'
+legacy_close=$(python3 "$candidate/scripts/production/bundle-check.py" "$candidate" "$previous" "$old_sha") || die 'SCHEMA_OR_POSTGRES_CHANGED or active bundle cannot be verified.'
 shadow=$(docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' fair-production-owner-api-1 | sed -n 's/^FAIR_SHADOW_ENABLED=//p')
 case "$shadow" in
   true)
@@ -79,6 +79,20 @@ else
   old_compose+=(-f "$previous/docker/production/compose.yml")
   new_compose+=(-f "$candidate/docker/production/compose.yml")
 fi
+schedule="$settings/shadow-schedule.env"
+if [[ -e "$schedule" || -L "$schedule" ]]; then
+  [[ -f "$schedule" && ! -L "$schedule" && $(stat -c '%u:%a' "$schedule") == 0:600 ]] || die 'Unsafe SHADOW schedule file.'
+  [[ $(wc -l < "$schedule") == 1 ]] && grep -Exq 'FAIR_SHADOW_CLOSE_TIME=([01][0-9]|2[0-3]):[0-5][0-9]' "$schedule" || die 'Invalid SHADOW schedule.'
+  [[ -z "$legacy_close" || $(cat "$schedule") == "FAIR_SHADOW_CLOSE_TIME=$legacy_close" ]] || die 'SHADOW schedule conflicts with installed Compose.'
+elif [[ -n "$legacy_close" ]]; then
+  schedule_tmp=$(mktemp "$settings/.shadow-schedule.XXXXXXXX")
+  printf 'FAIR_SHADOW_CLOSE_TIME=%s\n' "$legacy_close" > "$schedule_tmp"
+  mv -T -- "$schedule_tmp" "$schedule"
+fi
+if [[ -f "$schedule" ]]; then
+  old_compose+=(--env-file "$schedule")
+  new_compose+=(--env-file "$schedule")
+fi
 "${new_compose[@]}" config --quiet || die 'Candidate Compose invalid.'
 
 printf 'Creating a local database dump before updating containers...\n'
@@ -86,6 +100,13 @@ bash "$previous/scripts/production/backup.sh" || die 'Database backup failed: cu
 printf 'Local dump is NOT an off-host disaster-recovery backup.\n'
 read -r -p 'I have reviewed the backup/recovery risk and approve the app-only update [y/N]: ' backup_approval
 [[ "$backup_approval" == [yY] || "$backup_approval" == [yY][eE][sS] ]] || die 'Backup approval declined.'
+
+migration=$(python3 "$candidate/scripts/production/bundle-check.py" "$candidate" "$previous" "$old_sha" --migration) || die 'Bundle verification failed.'
+if [[ "$migration" == gib-review ]]; then
+  read -r -p 'Apply the additive per-GiB SHADOW review migration [y/N]: ' schema_approval
+  [[ "$schema_approval" == [yY] || "$schema_approval" == [yY][eE][sS] ]] || die 'Migration declined.'
+  "${new_compose[@]}" run --rm --no-deps -T migrate node dist/owner/cli.js migrate-gib-review || die 'Review migration failed.'
+fi
 
 backup_manifest="$settings/release-$old_sha.env"
 if [[ -e "$backup_manifest" ]]; then

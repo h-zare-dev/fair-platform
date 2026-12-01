@@ -678,6 +678,15 @@ it('additive migrations upgrade prior schema and reverse only in disposable DB',
       "SELECT to_regclass('fair_shadow_day_reports')::text AS name",
     ),
   ).toEqual([{ name: 'fair_shadow_day_reports' }]);
+  expect(
+    await db.query('SELECT enabled FROM fair_telegram_settings WHERE id=1'),
+  ).toEqual([{ enabled: false }]);
+  // Telegram adds a later, independently reversible schema migration.
+  // The legacy GiB-review migration is no longer the newest migration.
+  await db.undoLastMigration({ transaction: 'all' });
+  expect(
+    await db.query("SELECT to_regclass('fair_telegram_reports')::text AS name"),
+  ).toEqual([{ name: null }]);
   await db.undoLastMigration({ transaction: 'all' });
   expect(
     await db.query(

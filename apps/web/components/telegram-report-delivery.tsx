@@ -27,7 +27,8 @@ const statusLabels: Record<string, string> = {
 const errors: Record<string, string> = {
   BOT_NOT_CONFIGURED: 'توکن ربات تنظیم نشده است.',
   TELEGRAM_UNAVAILABLE: 'سرویس تلگرام در دسترس نیست.',
-  NO_PRIVATE_DESTINATION: 'مقصد خصوصی مدیر مشخص نیست؛ تنظیمات تلگرام را بررسی کنید.',
+  NO_PRIVATE_DESTINATION:
+    'مقصد خصوصی مدیر مشخص نیست؛ تنظیمات تلگرام را بررسی کنید.',
   ADMIN_DISABLED: 'مدیر غیرفعال است.',
   PERIOD_NOT_CLOSED: 'این دوره هنوز پایان نیافته است.',
   PERIOD_PENDING_REVIEW: 'حسابداری دوره هنوز نهایی نشده یا ابهام دارد.',
@@ -95,7 +96,11 @@ export function TelegramReportRowAction({
   const [start, end = start] = day.split(' — ');
   const date = start ?? '';
   const params = new URLSearchParams({ period, date }).toString();
-  const historyParams = new URLSearchParams({ period, date, adminId }).toString();
+  const historyParams = new URLSearchParams({
+    period,
+    date,
+    adminId,
+  }).toString();
   const partial = (!!from && from > date) || (!!to && !!end && to < end);
   const valid = /^\d{4}-\d{2}-\d{2}$/.test(date);
   const [history, setHistory] = useState<Delivery[]>([]);
@@ -160,7 +165,7 @@ export function TelegramReportRowAction({
         },
       );
       const status = result.deliveries[0]?.status;
-      setNotice(status ? statusLabels[status] ?? status : 'درخواست ثبت شد.');
+      setNotice(status ? (statusLabels[status] ?? status) : 'درخواست ثبت شد.');
       setRefresh((value) => value + 1);
     } catch (error) {
       setNotice(error instanceof Error ? error.message : 'خطای ارسال');
@@ -205,14 +210,15 @@ export function TelegramReportRowAction({
   const primaryActive = ['PENDING', 'SENDING', 'RETRY'].includes(
     primary?.status ?? '',
   );
-  const unavailable = !valid || partial || (!!adminId && pending > 0);
+  const held = !!adminId && pending > 0;
+  const unavailable = !valid || partial || held;
   return (
     <div>
       {adminId ? (
         <button
           type="button"
           className="secondary"
-          disabled={busy || unavailable || primaryActive || historyError}
+          disabled={busy || unavailable || primaryActive}
           onClick={() => void send('ADMIN', resend)}
         >
           {resend ? 'ارسال مجدد تلگرام' : 'ارسال گزارش به تلگرام'}
@@ -228,7 +234,7 @@ export function TelegramReportRowAction({
         </button>
       )}
       {partial && <p className="muted">ابتدا کل دوره را انتخاب کنید.</p>}
-      {!!adminId && pending > 0 && <p className="muted">در انتظار رفع ابهام</p>}
+      {held && <p className="muted">در انتظار رفع ابهام</p>}
       {primary && (
         <p className="muted">
           {statusLabels[primary.status ?? ''] ?? primary.status}
@@ -255,7 +261,10 @@ export function TelegramReportRowAction({
       {historyError && (
         <p role="alert">
           دریافت وضعیت ارسال ناموفق بود.{' '}
-          <button type="button" onClick={() => setRefresh((value) => value + 1)}>
+          <button
+            type="button"
+            onClick={() => setRefresh((value) => value + 1)}
+          >
             تلاش دوباره
           </button>
         </p>

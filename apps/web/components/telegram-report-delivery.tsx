@@ -1,26 +1,12 @@
 'use client';
 import { useEffect, useState } from 'react';
-import {
-  gregorianToJalali,
-  jalaliToGregorian,
-  parseJalaliDate,
-  formatJalaliDate,
-} from '@fair-platform/calendar';
-import { reportToday } from '../lib/report-calendar';
-import { formatGiB, formatInteger } from '../lib/traffic';
 
 type Period = 'day' | 'week' | 'month';
 type Delivery = {
-  reportId: string;
   adminId: string;
-  username: string;
-  amountToman: string;
-  soldBytes: string;
-  role: string | null;
+  role: 'ADMIN' | 'LOG' | null;
   status: string | null;
-  chatId: string | null;
   messageId: string | null;
-  sentAt: string | null;
   error: string | null;
 };
 type BulkPreview = {
@@ -30,94 +16,151 @@ type BulkPreview = {
   confirmationToken: string;
 };
 
-function yesterday(): string {
-  const today = jalaliToGregorian(
-    parseJalaliDate(reportToday('jalali', 'Asia/Tehran')),
-  );
-  const utc = new Date(Date.UTC(today.year, today.month - 1, today.day - 1));
-  return formatJalaliDate(
-    gregorianToJalali({
-      year: utc.getUTCFullYear(),
-      month: utc.getUTCMonth() + 1,
-      day: utc.getUTCDate(),
-    }),
-  );
+const root = '/api/v1/owner/telegram/reports/';
+const statusLabels: Record<string, string> = {
+  PENDING: 'در صف',
+  SENDING: 'در حال ارسال',
+  RETRY: 'در انتظار تلاش مجدد',
+  SENT: 'ارسال شد',
+  FAILED: 'ناموفق',
+};
+const errors: Record<string, string> = {
+  BOT_NOT_CONFIGURED: 'توکن ربات تنظیم نشده است.',
+  TELEGRAM_UNAVAILABLE: 'سرویس تلگرام در دسترس نیست.',
+  NO_PRIVATE_DESTINATION: 'مقصد خصوصی مدیر مشخص نیست؛ تنظیمات تلگرام را بررسی کنید.',
+  ADMIN_DISABLED: 'مدیر غیرفعال است.',
+  PERIOD_NOT_CLOSED: 'این دوره هنوز پایان نیافته است.',
+  PERIOD_PENDING_REVIEW: 'حسابداری دوره هنوز نهایی نشده یا ابهام دارد.',
+  PERIOD_MISSING_DAILY_CLOSURES: 'تمام روزهای این دوره بسته نشده‌اند.',
+  RECIPIENT_PREVIEW_CHANGED: 'فهرست مقصدها تغییر کرده؛ دوباره تأیید کنید.',
+  REPORT_NOT_READY: 'گزارش آمادهٔ ارسال نیست.',
+  NO_ELIGIBLE_REPORTS: 'هیچ گزارشی آمادهٔ ارسال نیست.',
+};
+
+function errorText(code: string): string {
+  return errors[code] ? `${errors[code]} (${code})` : code;
 }
 
-export function TelegramReportDelivery({
+async function request<T>(
+  path: string,
+  body?: object,
+  signal?: AbortSignal,
+): Promise<T> {
+  const response = await fetch(root + path, {
+    cache: 'no-store',
+    signal: signal ?? AbortSignal.timeout(60000),
+    ...(body
+      ? {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-Fair-CSRF': '1' },
+          body: JSON.stringify(body),
+        }
+      : {}),
+  });
+  if (response.status === 401) {
+    location.assign('/login');
+    throw new Error('نشست منقضی شده است.');
+  }
+  if (!response.ok) {
+    const value = (await response.json().catch(() => null)) as {
+      message?: unknown;
+    } | null;
+    throw new Error(
+      typeof value?.message === 'string'
+        ? errorText(value.message)
+        : `خطای درخواست ارسال (HTTP ${response.status})`,
+    );
+  }
+  return (await response.json()) as T;
+}
+
+/** The action belongs to a visible statement, never the date-range start. */
+export function TelegramReportRowAction({
   adminId,
-  selectedDate,
-  view,
+  adminName,
+  period,
+  day,
+  from,
+  to,
+  pending,
 }: {
   adminId: string;
-  selectedDate: string;
-  view: string;
+  adminName: string;
+  period: Period;
+  day: string;
+  from: string;
+  to: string;
+  pending: number;
 }) {
-  const [period, setPeriod] = useState<Period>('day');
-  const [date, setDate] = useState('');
-  const [rows, setRows] = useState<Delivery[]>([]);
+  const [start, end = start] = day.split(' — ');
+  const date = start ?? '';
+  const params = new URLSearchParams({ period, date }).toString();
+  const partial = (!!from && from > date) || (!!to && !!end && to < end);
+  const valid = /^\d{4}-\d{2}-\d{2}$/.test(date);
+  const [history, setHistory] = useState<Delivery[]>([]);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
-  const [retry, setRetry] = useState(0);
-  const effectiveDate = selectedDate || date;
-  useEffect(() => {
-    setDate(yesterday());
-  }, []);
-  useEffect(() => {
-    if (view === 'day' || view === 'week' || view === 'month') setPeriod(view);
-  }, [view]);
-  useEffect(() => {
-    if (!effectiveDate) return;
-    const ctrl = new AbortController();
-    const params = new URLSearchParams({ period, date: effectiveDate });
-    void fetch('/api/v1/owner/telegram/reports/history?' + params.toString(), {
-      cache: 'no-store',
-      signal: ctrl.signal,
-    })
-      .then(async (r) => {
-        if (r.status === 401) {
-          location.assign('/login');
-          return [];
-        }
-        if (!r.ok) throw new Error('LOAD_FAILED');
-        return (await r.json()) as Delivery[];
-      })
-      .then((v) => {
-        if (!ctrl.signal.aborted) setRows(v);
-      })
-      .catch(() => {
-        if (!ctrl.signal.aborted) setNotice('خواندن سابقهٔ ارسال ناموفق بود.');
-      });
-    return () => ctrl.abort();
-  }, [period, effectiveDate, retry]);
+  const [historyError, setHistoryError] = useState(false);
+  const [refresh, setRefresh] = useState(0);
+  const active = history.some((row) =>
+    ['PENDING', 'SENDING', 'RETRY'].includes(row.status ?? ''),
+  );
 
-  async function send(path: string, body: object) {
+  useEffect(() => {
+    if (!valid || !adminId) return;
+    const controller = new AbortController();
+    const load = () => {
+      void request<Delivery[]>(
+        'history?' + params,
+        undefined,
+        controller.signal,
+      )
+        .then((rows) => {
+          if (controller.signal.aborted) return;
+          const latest = new Map<string, Delivery>();
+          for (const row of rows)
+            if (row.adminId === adminId && row.role && !latest.has(row.role))
+              latest.set(row.role, row);
+          setHistory([...latest.values()]);
+          setHistoryError(false);
+        })
+        .catch(() => {
+          if (!controller.signal.aborted) setHistoryError(true);
+        });
+    };
+    load();
+    const timer = active ? window.setInterval(load, 5000) : undefined;
+    return () => {
+      controller.abort();
+      if (timer !== undefined) window.clearInterval(timer);
+    };
+  }, [adminId, params, valid, refresh, active]);
+
+  async function send(role: 'ADMIN' | 'LOG', resend: boolean) {
+    if (!adminId || busy || !valid || partial || pending > 0) return;
+    const target = role === 'ADMIN' ? adminName : 'گروه مدیریت';
+    if (
+      !window.confirm(
+        `${resend ? 'ارسال مجدد' : 'ارسال'} گزارش ${adminName}، بازه ${day}، فقط به ${target}؟`,
+      )
+    )
+      return;
     setBusy(true);
     setNotice('');
     try {
-      const response = await fetch('/api/v1/owner/telegram/reports/' + path, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-Fair-CSRF': '1' },
-        body: JSON.stringify(body),
-        signal: AbortSignal.timeout(60000),
-      });
-      if (response.status === 401) {
-        location.assign('/login');
-        return;
-      }
-      const value = (await response.json()) as Record<string, unknown>;
-      if (!response.ok)
-        throw new Error(
-          typeof value.message === 'string'
-            ? value.message
-            : 'ارسال ممکن نیست.',
-        );
-      setNotice(
-        path === 'queue-all'
-          ? `${Number(value.queued ?? 0)} گزارش بررسی شد؛ ${Number(value.held ?? 0)} گزارش هنوز آماده نیست.`
-          : 'درخواست در صف ارسال ثبت شد. نتیجه و شناسه پیام پس از پاسخ تلگرام مشخص می‌شود.',
+      const result = await request<{ deliveries: { status: string }[] }>(
+        'queue',
+        {
+          adminId,
+          period,
+          date,
+          scope: role === 'ADMIN' ? 'admin' : 'log',
+          resend,
+        },
       );
-      setRetry((v) => v + 1);
+      const status = result.deliveries[0]?.status;
+      setNotice(status ? statusLabels[status] ?? status : 'درخواست ثبت شد.');
+      setRefresh((value) => value + 1);
     } catch (error) {
       setNotice(error instanceof Error ? error.message : 'خطای ارسال');
     } finally {
@@ -125,195 +168,95 @@ export function TelegramReportDelivery({
     }
   }
 
-  async function confirmBulkSend() {
+  async function sendAll() {
+    if (adminId || busy || !valid || partial) return;
     setBusy(true);
     setNotice('');
     try {
-      const params = new URLSearchParams({ period, date: effectiveDate });
-      const response = await fetch(
-        '/api/v1/owner/telegram/reports/preview?' + params.toString(),
-        { cache: 'no-store', signal: AbortSignal.timeout(30000) },
-      );
-      if (response.status === 401) {
-        location.assign('/login');
-        return;
-      }
-      if (!response.ok) throw new Error('پیش‌نمایش ارسال در دسترس نیست.');
-      const preview = (await response.json()) as BulkPreview;
+      const preview = await request<BulkPreview>('preview?' + params);
       if (!preview.ready) {
-        setNotice(
-          `هیچ گزارشی آماده نیست؛ ${preview.held} مدیر نیاز به بررسی دارند.`,
-        );
+        setNotice('هیچ گزارشی آماده نیست.');
         return;
       }
       if (
         !window.confirm(
-          `تأیید نهایی ارسال گروهی\n\n${preview.ready} گزارش آماده از ${preview.recipients} مدیر؛ ${preview.held} مدیر آماده نیستند.\n\nاین پیام‌ها واقعاً در صف ارسال تلگرام قرار می‌گیرند، حتی اگر ارسال خودکار خاموش باشد. آیا ادامه می‌دهید؟`,
+          `ارسال واقعی گزارش همه مدیران، بازه ${day}؟\n${preview.ready} گزارش آماده از ${preview.recipients} مدیر؛ ${preview.held} گزارش متوقف است.\nاین اقدام حتی با ارسال خودکار خاموش، پیام واقعی ارسال می‌کند.`,
         )
       )
         return;
-      await send('queue-all', {
-        period,
-        date: effectiveDate,
-        confirmationToken: preview.confirmationToken,
-      });
-    } catch (error) {
-      setNotice(
-        error instanceof Error ? error.message : 'خطای پیش‌نمایش ارسال',
+      const result = await request<{ queued: number; held: number }>(
+        'queue-all',
+        { period, date, confirmationToken: preview.confirmationToken },
       );
+      setNotice(
+        `${result.queued} گزارش پردازش شد؛ ${result.held} گزارش متوقف ماند.`,
+      );
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : 'خطای ارسال گروهی');
     } finally {
       setBusy(false);
     }
   }
 
+  const primary = history.find((row) => row.role === 'ADMIN');
+  const log = history.find((row) => row.role === 'LOG');
+  const resend = primary?.status === 'SENT' || primary?.status === 'FAILED';
+  const unavailable = !valid || partial || (!!adminId && pending > 0);
   return (
-    <section
-      className="table-card"
-      aria-label="ارسال و ارسال مجدد صورت حساب"
-      dir="rtl"
-    >
-      <div className="section-heading">
-        <h2>ارسال و پیگیری تلگرام</h2>
-        <a href="/settings/telegram">تنظیمات اتصال و مقصد</a>
-      </div>
-      <p className="muted">
-        بدون فایل CSV؛ حجم، مبلغ و تعداد هر بسته داخل پیام است. گزارش مبهم یا
-        دورهٔ ناقص ارسال نمی‌شود. ارسال مجدد همان متن ذخیره‌شده را استفاده
-        می‌کند. ارسال دستی یک مدیر مستقل از کلید ارسال خودکار است و کپی به گروه
-        مدیریت را به‌صورت پیش‌فرض ارسال نمی‌کند.
-      </p>
-      <div className="filters">
-        <label>
-          نوع دوره
-          <select
-            value={period}
-            onChange={(e) => setPeriod(e.target.value as Period)}
-          >
-            <option value="day">روزانه</option>
-            <option value="week">هفتگی</option>
-            <option value="month">ماهانه</option>
-          </select>
-        </label>
-        {!selectedDate && (
-          <label>
-            روز مبنا (شمسی)
-            <input
-              aria-label="روز مبنای ارسال"
-              dir="ltr"
-              value={date}
-              onChange={(e) => setDate(e.target.value)}
-              placeholder="۱۴۰۵-۰۹-۱۰"
-            />
-          </label>
-        )}
-        {selectedDate && (
-          <p>
-            روز مبنا: <b dir="ltr">{selectedDate}</b>
-          </p>
-        )}
-      </div>
-      <div className="webhook-copy-actions">
+    <div>
+      {adminId ? (
         <button
-          disabled={busy || !effectiveDate}
-          onClick={() => void confirmBulkSend()}
-        >
-          پیش‌نمایش و ارسال گزارش همه مدیران
-        </button>
-        <button
+          type="button"
           className="secondary"
-          disabled={busy || !effectiveDate || !adminId}
-          onClick={() => {
-            if (
-              window.confirm(
-                'فقط گزارش مدیر انتخاب‌شده به مقصد تلگرام خودش ارسال شود؟',
-              )
-            )
-              void send('queue', {
-                adminId,
-                period,
-                date: effectiveDate,
-                scope: 'admin',
-                resend: false,
-              });
-          }}
+          disabled={busy || unavailable || active || historyError}
+          onClick={() => void send('ADMIN', resend)}
         >
-          ارسال گزارش مدیر انتخاب‌شده
+          {resend ? 'ارسال مجدد تلگرام' : 'ارسال گزارش به تلگرام'}
         </button>
-        <button className="secondary" onClick={() => setRetry((v) => v + 1)}>
-          به‌روزرسانی وضعیت
+      ) : (
+        <button
+          type="button"
+          className="secondary"
+          disabled={busy || unavailable}
+          onClick={() => void sendAll()}
+        >
+          ارسال گزارش همه مدیران
         </button>
-      </div>
-      {notice && <p role="status">{notice}</p>}
-      <div className="table-scroll">
-        <table>
-          <thead>
-            <tr>
-              <th>مدیر</th>
-              <th>حجم</th>
-              <th>مبلغ (تومان)</th>
-              <th>مقصد</th>
-              <th>وضعیت</th>
-              <th>دلیوری</th>
-              <th>عملیات</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows
-              .filter((r) => !adminId || r.adminId === adminId)
-              .map((r, index) => (
-                <tr key={`${r.reportId}-${r.role}-${index}`}>
-                  <td>
-                    {r.username}
-                    {r.adminId === '0' ? ' (جمع مدیریت)' : ''}
-                  </td>
-                  <td>{formatGiB(r.soldBytes)}</td>
-                  <td>{formatInteger(r.amountToman)}</td>
-                  <td>
-                    {r.role === 'ADMIN'
-                      ? 'مدیر'
-                      : r.role === 'LOG'
-                        ? 'گروه مدیریت'
-                        : '—'}
-                  </td>
-                  <td>
-                    {r.status ?? 'هنوز ارسال نشده'}
-                    {r.error ? ` · ${r.error}` : ''}
-                  </td>
-                  <td dir="ltr">{r.messageId ?? '—'}</td>
-                  <td>
-                    {r.role && (
-                      <button
-                        className="secondary"
-                        disabled={busy}
-                        onClick={() => {
-                          if (
-                            window.confirm(
-                              `ارسال مجدد گزارش ${r.username} به همین مقصد؟`,
-                            )
-                          )
-                            void send('queue', {
-                              adminId: r.adminId,
-                              period,
-                              date: effectiveDate,
-                              scope: r.role === 'ADMIN' ? 'admin' : 'log',
-                              resend: true,
-                            });
-                        }}
-                      >
-                        ارسال مجدد
-                      </button>
-                    )}
-                  </td>
-                </tr>
-              ))}
-          </tbody>
-        </table>
-      </div>
-      {rows.length === 0 && (
-        <p className="empty">
-          در این دوره هنوز گزارشی برای ارسال ثبت نشده است.
+      )}
+      {partial && <p className="muted">ابتدا کل دوره را انتخاب کنید.</p>}
+      {!!adminId && pending > 0 && <p className="muted">در انتظار رفع ابهام</p>}
+      {primary && (
+        <p className="muted">
+          {statusLabels[primary.status ?? ''] ?? primary.status}
+          {primary.error ? ` · ${errorText(primary.error)}` : ''}
+          {primary.messageId ? ` · #${primary.messageId}` : ''}
         </p>
       )}
-    </section>
+      {log && (
+        <p className="muted">
+          گروه مدیریت: {statusLabels[log.status ?? ''] ?? log.status}
+          {log.error ? ` · ${errorText(log.error)}` : ''}
+          {(log.status === 'FAILED' || log.status === 'SENT') && (
+            <button
+              type="button"
+              className="secondary"
+              disabled={busy || unavailable || active}
+              onClick={() => void send('LOG', true)}
+            >
+              ارسال مجدد به گروه
+            </button>
+          )}
+        </p>
+      )}
+      {historyError && (
+        <p role="alert">
+          دریافت وضعیت ارسال ناموفق بود.{' '}
+          <button type="button" onClick={() => setRefresh((value) => value + 1)}>
+            تلاش دوباره
+          </button>
+        </p>
+      )}
+      {notice && <p role="status">{notice}</p>}
+    </div>
   );
 }

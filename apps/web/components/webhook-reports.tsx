@@ -5,7 +5,7 @@ import { OwnerHeader } from './owner-header';
 import { ReportAdminFilter } from './report-admin-filter';
 import { ReportDateRangePicker } from './report-date-range-picker';
 import { formatGiB, formatInteger } from '../lib/traffic';
-import { TelegramReportDelivery } from './telegram-report-delivery';
+import { TelegramReportRowAction } from './telegram-report-delivery';
 
 const views = {
   admins: 'مدیران',
@@ -40,12 +40,26 @@ export function WebhookReports() {
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const [offset, setOffset] = useState(0);
-  const [page, setPage] = useState<Page | null>(null);
+  const [loadedPage, setPage] = useState<(Page & { scope: string }) | null>(
+    null,
+  );
   const [failed, setFailed] = useState(false);
   const [search, setSearch] = useState('');
   const [reason, setReason] = useState('');
   const [action, setAction] = useState('');
   const [retry, setRetry] = useState(0);
+  const scope = JSON.stringify([
+    view,
+    admin,
+    from,
+    to,
+    offset,
+    retry,
+    search,
+    reason,
+    action,
+  ]);
+  const page = loadedPage?.scope === scope ? loadedPage : null;
   function selectAdmin(id: string, label: string) {
     setAdmin(id);
     setName(label);
@@ -75,13 +89,15 @@ export function WebhookReports() {
         if (response.status === 401) location.assign('/login');
         if (!response.ok) throw new Error();
         const result = (await response.json()) as Page;
-        if (!controller.signal.aborted) setPage(result);
+        if (!controller.signal.aborted) setPage({ ...result, scope });
       })
       .catch(() => {
         if (!controller.signal.aborted) setFailed(true);
       });
     return () => controller.abort();
-  }, [view, admin, from, to, offset, retry, search, reason, action]);
+  }, [view, admin, from, to, offset, retry, search, reason, action, scope]);
+  const period =
+    view === 'day' || view === 'week' || view === 'month' ? view : null;
   const details = [
     'transactions',
     'ambiguities',
@@ -94,7 +110,7 @@ export function WebhookReports() {
       <OwnerHeader active="reports" />
       <main className="dashboard webhook-accounting" dir="rtl">
         <div className="stage">
-          حسابداری سایه · ارسال تلگرام فقط پس از فعال‌سازی Owner
+          حسابداری سایه · ارسال دستی تلگرام مستقل از ارسال خودکار
         </div>
         <div className="intro">
           <h1>گزارش‌های جامع حسابداری</h1>
@@ -199,6 +215,7 @@ export function WebhookReports() {
           <div className="section-heading">
             <h2>صورتحساب وبهوک</h2>
             <strong>{views[view]}</strong>
+            {period && <a href="/settings/telegram">تنظیمات تلگرام</a>}
           </div>
           {failed ? (
             <p role="alert">
@@ -221,6 +238,7 @@ export function WebhookReports() {
                     <th>حجم تأییدشده</th>
                     <th>مبلغ (تومان)</th>
                     <th>ابهام باز</th>
+                    {period && <th>ارسال تلگرام</th>}
                   </tr>
                 </thead>
                 <tbody>
@@ -249,6 +267,20 @@ export function WebhookReports() {
                         {row.amount === null ? '—' : formatInteger(row.amount)}
                       </td>
                       <td>{formatInteger(row.pending)}</td>
+                      {period && (
+                        <td>
+                          <TelegramReportRowAction
+                            key={JSON.stringify([period, row.admin ?? admin, row.day])}
+                            period={period}
+                            adminId={row.admin ?? admin}
+                            adminName={row.name || name || row.admin || admin}
+                            day={row.day}
+                            from={from}
+                            to={to}
+                            pending={row.pending}
+                          />
+                        </td>
+                      )}
                     </tr>
                   ))}
                 </tbody>
@@ -259,6 +291,7 @@ export function WebhookReports() {
                       <td>{formatGiB(page.rows[0].totalBytes)}</td>
                       <td>{formatInteger(page.rows[0].totalAmount)}</td>
                       <td />
+                      {period && <td />}
                     </tr>
                   </tfoot>
                 )}
@@ -280,11 +313,6 @@ export function WebhookReports() {
             </button>
           </div>
         </section>
-        <TelegramReportDelivery
-          adminId={admin}
-          selectedDate={from}
-          view={view}
-        />
       </main>
     </>
   );

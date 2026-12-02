@@ -240,7 +240,6 @@ describe('Telegram Owner-only routes', () => {
       undefined,
       undefined,
       undefined,
-      undefined,
       service,
     );
     for (const [period, date] of [

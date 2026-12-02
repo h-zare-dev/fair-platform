@@ -18,7 +18,10 @@ import {
   TelegramBotClient,
   TelegramTransportError,
 } from './telegram-client.js';
-import { TelegramAdminSource } from './telegram-admin-sync.js';
+import {
+  TelegramAdminSource,
+  TelegramAdminSyncError,
+} from './telegram-admin-sync.js';
 
 const MAX_CAMPAIGN_ADMINS = 500;
 // A closed SHADOW day is immutable. A review resolves its original ambiguity
@@ -259,11 +262,16 @@ export class TelegramReporting {
       let admins;
       try {
         admins = await this.source.list();
-      } catch {
+      } catch (error) {
+        const code =
+          error instanceof TelegramAdminSyncError
+            ? error.code
+            : 'SYNC_UNAVAILABLE';
         await this.db.query(
-          "UPDATE fair_telegram_sync_state SET last_error='SYNC_UNAVAILABLE' WHERE id=1",
+          'UPDATE fair_telegram_sync_state SET last_error=$1 WHERE id=1',
+          [code],
         );
-        throw new TelegramReportBlocked('ADMIN_SYNC_UNAVAILABLE');
+        throw new TelegramReportBlocked(code);
       }
       await this.db.transaction(async (tx) => {
         for (const admin of admins)

@@ -61,7 +61,15 @@ def verify(candidate, previous, old_sha, migration_mode=False):
         prefix+'telegram-migration.ts': (None, '4c192dda320936e160c2695553379a09b9899c2b'),
         **guarded_changes,
     }
-    if not old or (changes and not (gib_upgrade or telegram_upgrade)):
+    # This reviewed Dockerfile change refreshes Alpine packages for newly built
+    # images only. Production pin-update.py retains the installed PG digest;
+    # upgrade.sh checks the existing container and volume before/after startup.
+    # No other PostgreSQL recipe change or simultaneous schema change is allowed.
+    postgres_os_refresh = changes == {
+        'docker/Dockerfile.postgres': ('0262e7af28043bc61fefc1c59f626992703be58f',
+                                       '1a5ad0e83f4114e79de1588851ab8eb6e7802cae'),
+    }
+    if not old or (changes and not (gib_upgrade or telegram_upgrade or postgres_os_refresh)):
         raise ValueError('SCHEMA_OR_POSTGRES_CHANGED')
     close_time = None
     for path, expected in old.items():

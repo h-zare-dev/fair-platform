@@ -57,6 +57,17 @@ class FastDeliveryTests(unittest.TestCase):
             self.assertIn(f'cache-to: type=gha,scope={scope},mode=max', self.images)
         self.assertEqual(self.images.count('          load: true'), 4)
 
+    def test_runtime_alpine_security_packages_are_refreshed_without_stale_cache(self):
+        for image in ('api', 'web', 'caddy', 'postgres'):
+            with self.subTest(image=image):
+                dockerfile = (ROOT / 'docker' / f'Dockerfile.{image}').read_text()
+                self.assertIn('apk upgrade --no-cache', dockerfile)
+                if image != 'postgres':
+                    self.assertIn(f'file: docker/Dockerfile.{image}\n'
+                                  '          no-cache-filters: runtime', self.images)
+                else:
+                    self.assertIn('no-cache: true', self.images)
+
     def test_both_custom_go_builders_are_pinned_to_a_patched_toolchain(self):
         # A stale Caddy Go stdlib image failed PR #80's unchanged Trivy
         # HIGH/CRITICAL gate with CVE-2026-97054 (patched in Go 1.27.4).

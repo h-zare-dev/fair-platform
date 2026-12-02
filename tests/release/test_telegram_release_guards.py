@@ -93,6 +93,24 @@ class TelegramReleaseGuards(unittest.TestCase):
             with self.subTest(after=after), self.assertRaisesRegex(ValueError, 'SCHEMA_OR_POSTGRES_CHANGED'):
                 self.check(after=after)
 
+    def test_reviewed_postgres_os_recipe_refresh_is_app_only(self):
+        path = 'docker/Dockerfile.postgres'
+        old_hash = '0262e7af28043bc61fefc1c59f626992703be58f'
+        new_hash = '1a5ad0e83f4114e79de1588851ab8eb6e7802cae'
+        content = (ROOT / path).read_bytes()
+        self.assertEqual(hashlib.sha1(b'blob ' + str(len(content)).encode()
+                                      + b'\0' + content).hexdigest(), new_hash)
+        before = {**self.after, path: old_hash}
+        after = {**self.after, path: new_hash}
+        self.assertEqual(self.check(before=before, after=after), 'none')
+        with self.assertRaisesRegex(ValueError, 'SCHEMA_OR_POSTGRES_CHANGED'):
+            self.check(before=before, after={**after, path: '0' * 40})
+        with self.assertRaisesRegex(ValueError, 'SCHEMA_OR_POSTGRES_CHANGED'):
+            self.check(before=before, after={**after, PREFIX + 'database.ts': '0' * 40})
+        pinning = (ROOT / 'scripts/production/pin-update.py').read_text()
+        self.assertNotIn("('POSTGRES_IMAGE',", pinning)
+        self.assertIn('new = dict(current)', pinning)
+
     def test_rejects_tampered_installed_compose_even_if_schema_is_approved(self):
         path = 'docker/production/compose.yml'
         actual = (ROOT / path).read_bytes()

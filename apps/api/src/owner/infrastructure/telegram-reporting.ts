@@ -722,7 +722,11 @@ export class TelegramReporting {
     return { queued, held };
   }
 
-  async deliveryHistory(period: TelegramPeriod, date: string) {
+  async deliveryHistory(
+    period: TelegramPeriod,
+    date: string,
+    adminId?: string,
+  ) {
     const bounds = completePeriodBounds(date, period, this.weekStart);
     return this.db.query<
       {
@@ -750,8 +754,9 @@ export class TelegramReporting {
          ON a.source_instance_id=r.source_instance_id AND a.billing_admin_id=r.billing_admin_id
        LEFT JOIN fair_telegram_deliveries d ON d.report_id=r.id
        WHERE r.source_instance_id='primary' AND r.period=$1 AND r.start_day=$2 AND r.end_day=$3
+         AND ($4::bigint IS NULL OR r.billing_admin_id=$4::bigint)
        ORDER BY r.billing_admin_id,d.id DESC LIMIT 1000`,
-      [period, bounds.start, bounds.end],
+      [period, bounds.start, bounds.end, adminId ?? null],
     );
   }
 

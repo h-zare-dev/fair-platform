@@ -90,7 +90,8 @@ export class TelegramAdminSource {
           );
         if (!response.body)
           throw new TelegramAdminSyncError('SYNC_INVALID_RESPONSE');
-        const reader = (response.body as ReadableStream<Uint8Array>).getReader();
+        const body = response.body as ReadableStream<Uint8Array>;
+        const reader = body.getReader();
         const chunks: Uint8Array[] = [];
         let bytes = 0;
         try {

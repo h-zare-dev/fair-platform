@@ -155,6 +155,7 @@ jobs:
         with:
           context: .
           file: docker/Dockerfile.api
+          no-cache-filters: runtime # Refresh signed Alpine packages on every release.
           platforms: linux/amd64
           load: true
           cache-from: type=gha,scope=fp-api
@@ -167,6 +168,7 @@ jobs:
         with:
           context: .
           file: docker/Dockerfile.web
+          no-cache-filters: runtime # Refresh signed Alpine packages on every release.
           platforms: linux/amd64
           load: true
           cache-from: type=gha,scope=fp-web
@@ -179,6 +181,7 @@ jobs:
         with:
           context: .
           file: docker/Dockerfile.caddy
+          no-cache-filters: runtime # Refresh signed Alpine packages on every release.
           platforms: linux/amd64
           load: true
           cache-from: type=gha,scope=fp-caddy

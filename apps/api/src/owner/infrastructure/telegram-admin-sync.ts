@@ -20,6 +20,12 @@ export type SyncedTelegramAdmin = {
   disabled: boolean;
 };
 
+export class TelegramAdminSyncError extends Error {
+  constructor(readonly code: string) {
+    super(code);
+  }
+}
+
 /** Official PasarGuard GET /api/admins, X-Api-Key and `admins:read` only. */
 export class TelegramAdminSource {
   private readonly url: string;
@@ -51,7 +57,7 @@ export class TelegramAdminSource {
     try {
       const token = (await this.keyReader(this.tokenFile, 'utf8')).trim();
       if (!token || token.length > 1024 || /[\r\n\x00-\x1f\x7f]/.test(token))
-        throw new Error('CREDENTIAL_INVALID');
+        throw new TelegramAdminSyncError('SYNC_CREDENTIAL_INVALID');
       const admins: z.infer<typeof upstreamAdmin>[] = [];
       for (let offset = 0; offset < 2000; offset += 100) {
         const url = new URL(this.url);
@@ -69,11 +75,21 @@ export class TelegramAdminSource {
           credentials: 'omit',
           signal: AbortSignal.timeout(10000),
         });
-        if (!response.ok) throw new Error('UPSTREAM_DENIED');
+        if (!response.ok)
+          throw new TelegramAdminSyncError(
+            response.status === 401
+              ? 'SYNC_UNAUTHORIZED'
+              : response.status === 403
+                ? 'SYNC_PERMISSION_DENIED'
+                : `SYNC_HTTP_${response.status}`,
+          );
         const raw = await response.text();
         if (raw.length > 128_000)
-          throw new Error('UPSTREAM_RESPONSE_TOO_LARGE');
-        const parsed = adminCollection.parse(JSON.parse(raw));
+          throw new TelegramAdminSyncError('SYNC_RESPONSE_TOO_LARGE');
+        const result = adminCollection.safeParse(JSON.parse(raw));
+        if (!result.success)
+          throw new TelegramAdminSyncError('SYNC_INVALID_RESPONSE');
+        const parsed = result.data;
         admins.push(...parsed.admins);
         if (admins.length === parsed.total) break;
         if (admins.length > parsed.total || parsed.admins.length !== 100)
@@ -92,9 +108,10 @@ export class TelegramAdminSource {
       if (new Set(result.map((admin) => admin.id)).size !== result.length)
         throw new Error('UPSTREAM_DUPLICATE_ADMINS');
       return result;
-    } catch {
-      // Do not leak credentials, upstream responses, admin identities or URLs.
-      throw new Error('TELEGRAM_ADMIN_SYNC_UNAVAILABLE');
+    } catch (error) {
+      // Only our fixed error codes may cross the API boundary.
+      if (error instanceof TelegramAdminSyncError) throw error;
+      throw new TelegramAdminSyncError('SYNC_UNAVAILABLE');
     }
   }
 }

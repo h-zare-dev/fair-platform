@@ -95,6 +95,7 @@ export function TelegramReportRowAction({
   const [start, end = start] = day.split(' — ');
   const date = start ?? '';
   const params = new URLSearchParams({ period, date }).toString();
+  const historyParams = new URLSearchParams({ period, date, adminId }).toString();
   const partial = (!!from && from > date) || (!!to && !!end && to < end);
   const valid = /^\d{4}-\d{2}-\d{2}$/.test(date);
   const [history, setHistory] = useState<Delivery[]>([]);
@@ -111,7 +112,7 @@ export function TelegramReportRowAction({
     const controller = new AbortController();
     const load = () => {
       void request<Delivery[]>(
-        'history?' + params,
+        'history?' + historyParams,
         undefined,
         controller.signal,
       )
@@ -134,7 +135,7 @@ export function TelegramReportRowAction({
       controller.abort();
       if (timer !== undefined) window.clearInterval(timer);
     };
-  }, [adminId, params, valid, refresh, active]);
+  }, [adminId, historyParams, valid, refresh, active]);
 
   async function send(role: 'ADMIN' | 'LOG', resend: boolean) {
     if (!adminId || busy || !valid || partial || pending > 0) return;
@@ -201,6 +202,9 @@ export function TelegramReportRowAction({
   const primary = history.find((row) => row.role === 'ADMIN');
   const log = history.find((row) => row.role === 'LOG');
   const resend = primary?.status === 'SENT' || primary?.status === 'FAILED';
+  const primaryActive = ['PENDING', 'SENDING', 'RETRY'].includes(
+    primary?.status ?? '',
+  );
   const unavailable = !valid || partial || (!!adminId && pending > 0);
   return (
     <div>
@@ -208,7 +212,7 @@ export function TelegramReportRowAction({
         <button
           type="button"
           className="secondary"
-          disabled={busy || unavailable || active || historyError}
+          disabled={busy || unavailable || primaryActive || historyError}
           onClick={() => void send('ADMIN', resend)}
         >
           {resend ? 'ارسال مجدد تلگرام' : 'ارسال گزارش به تلگرام'}
@@ -240,7 +244,7 @@ export function TelegramReportRowAction({
             <button
               type="button"
               className="secondary"
-              disabled={busy || unavailable || active}
+              disabled={busy || unavailable}
               onClick={() => void send('LOG', true)}
             >
               ارسال مجدد به گروه

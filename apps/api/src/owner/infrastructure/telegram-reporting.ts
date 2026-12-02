@@ -18,9 +18,21 @@ import {
   TelegramBotClient,
   TelegramTransportError,
 } from './telegram-client.js';
-import { TelegramAdminSource } from './telegram-admin-sync.js';
+import {
+  TelegramAdminSource,
+  TelegramAdminSyncError,
+} from './telegram-admin-sync.js';
 
 const MAX_CAMPAIGN_ADMINS = 500;
+// A closed SHADOW day is immutable. A review resolves its original ambiguity
+// items by evidence, not by rewriting its original PENDING_REVIEW status.
+const closedDayEvidence = `(d.status='SHADOW_READY' OR (
+  d.status='PENDING_REVIEW' AND d.ambiguity_count=(
+    SELECT count(*) FROM fair_shadow_items i
+    JOIN fair_shadow_review_events v USING(event_id)
+    WHERE i.day_id=d.id AND i.reason_code IS NOT NULL
+      AND i.reason_code NOT IN ('RENEWAL_EVIDENCE','UNCHANGED_OR_DECREASED')
+  )))`;
 type TargetScope = 'admin' | 'log' | 'both';
 type Recipient = {
   billing_admin_id: string;
@@ -250,11 +262,16 @@ export class TelegramReporting {
       let admins;
       try {
         admins = await this.source.list();
-      } catch {
+      } catch (error) {
+        const code =
+          error instanceof TelegramAdminSyncError
+            ? error.code
+            : 'SYNC_UNAVAILABLE';
         await this.db.query(
-          "UPDATE fair_telegram_sync_state SET last_error='SYNC_UNAVAILABLE' WHERE id=1",
+          'UPDATE fair_telegram_sync_state SET last_error=$1 WHERE id=1',
+          [code],
         );
-        throw new TelegramReportBlocked('ADMIN_SYNC_UNAVAILABLE');
+        throw new TelegramReportBlocked(code);
       }
       await this.db.transaction(async (tx) => {
         for (const admin of admins)
@@ -394,7 +411,7 @@ export class TelegramReporting {
         { days: string; pending: string; not_ready: string }[]
       >(
         `SELECT count(*)::text AS days,coalesce(sum(r.pending),0)::text AS pending,
-           count(*) FILTER(WHERE d.status<>'SHADOW_READY')::text AS not_ready
+           count(*) FILTER(WHERE NOT ${closedDayEvidence})::text AS not_ready
          FROM fair_shadow_day_reports r JOIN fair_shadow_days d ON d.id=r.day_id
          WHERE r.source='primary' AND r.admin=$1 AND r.day BETWEEN $2 AND $3`,
         [adminId, bounds.start, bounds.end],
@@ -428,7 +445,7 @@ export class TelegramReporting {
         }[]
       >(
         `SELECT count(*)::text AS count,coalesce(sum(r.pending),0)::text AS pending,
-          count(*) FILTER(WHERE d.status<>'SHADOW_READY')::text AS not_ready,
+          count(*) FILTER(WHERE NOT ${closedDayEvidence})::text AS not_ready,
           coalesce(sum(amount_toman),0)::text AS amount,
           coalesce(sum(sold_bytes),0)::text AS bytes
          FROM fair_shadow_day_reports r
@@ -640,7 +657,7 @@ export class TelegramReporting {
       { admin: string; days: string; pending: string; not_ready: string }[]
     >(
       `SELECT r.admin,count(*)::text AS days,coalesce(sum(r.pending),0)::text AS pending,
-         count(*) FILTER(WHERE d.status<>'SHADOW_READY')::text AS not_ready
+         count(*) FILTER(WHERE NOT ${closedDayEvidence})::text AS not_ready
        FROM fair_shadow_day_reports r JOIN fair_shadow_days d ON d.id=r.day_id
        WHERE r.source='primary' AND r.day BETWEEN $1 AND $2
        GROUP BY r.admin ORDER BY r.admin LIMIT 501`,
@@ -722,7 +739,11 @@ export class TelegramReporting {
     return { queued, held };
   }
 
-  async deliveryHistory(period: TelegramPeriod, date: string) {
+  async deliveryHistory(
+    period: TelegramPeriod,
+    date: string,
+    adminId?: string,
+  ) {
     const bounds = completePeriodBounds(date, period, this.weekStart);
     return this.db.query<
       {
@@ -750,8 +771,9 @@ export class TelegramReporting {
          ON a.source_instance_id=r.source_instance_id AND a.billing_admin_id=r.billing_admin_id
        LEFT JOIN fair_telegram_deliveries d ON d.report_id=r.id
        WHERE r.source_instance_id='primary' AND r.period=$1 AND r.start_day=$2 AND r.end_day=$3
+         AND ($4::bigint IS NULL OR r.billing_admin_id=$4::bigint)
        ORDER BY r.billing_admin_id,d.id DESC LIMIT 1000`,
-      [period, bounds.start, bounds.end],
+      [period, bounds.start, bounds.end, adminId ?? null],
     );
   }
 
@@ -785,7 +807,7 @@ export class TelegramReporting {
       const rows = await this.db.query<
         { admin: string; day: string; pending: number; ready: boolean }[]
       >(
-        `SELECT r.admin,r.day,r.pending,(d.status='SHADOW_READY') AS ready
+        `SELECT r.admin,r.day,r.pending,${closedDayEvidence} AS ready
          FROM fair_shadow_day_reports r JOIN fair_shadow_days d ON d.id=r.day_id
          WHERE r.source='primary' AND r.day>=$1 AND r.day<$2
          ORDER BY r.day DESC,r.admin LIMIT 1000`,
@@ -867,7 +889,7 @@ export class TelegramReporting {
       { admin: string; count: string; pending: string; not_ready: string }[]
     >(
       `SELECT r.admin,count(*)::text AS count,sum(r.pending)::text AS pending,
-         count(*) FILTER(WHERE d.status<>'SHADOW_READY')::text AS not_ready
+         count(*) FILTER(WHERE NOT ${closedDayEvidence})::text AS not_ready
        FROM fair_shadow_day_reports r JOIN fair_shadow_days d ON d.id=r.day_id
        WHERE r.source='primary' AND r.day BETWEEN $1 AND $2
        GROUP BY r.admin`,

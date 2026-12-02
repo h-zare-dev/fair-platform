@@ -28,6 +28,18 @@ type Recipient = {
   disabled: boolean;
 };
 
+const syncErrors: Record<string, string> = {
+  SYNC_PERMISSION_DENIED:
+    'کلید پاسارگارد مجوز خواندن جزئیات مدیران (admins:read) ندارد.',
+  SYNC_UNAUTHORIZED: 'کلید API پاسارگارد معتبر نیست.',
+  SYNC_INVALID_RESPONSE: 'ساختار پاسخ فهرست مدیران پاسارگارد نامعتبر است.',
+  SYNC_CREDENTIAL_INVALID: 'فایل کلید API خالی یا نامعتبر است.',
+};
+
+function explainSyncError(code: string): string {
+  return syncErrors[code] ? `${syncErrors[code]} (${code})` : code;
+}
+
 export function TelegramSettings() {
   const [settings, setSettings] = useState<Status | null>(null);
   const [recipients, setRecipients] = useState<Recipient[]>([]);
@@ -78,12 +90,15 @@ export function TelegramSettings() {
       const value = (await r.json()) as Record<string, unknown>;
       if (!r.ok)
         throw new Error(
-          typeof value.message === 'string' ? value.message : 'خطای تلگرام',
+          typeof value.message === 'string'
+            ? explainSyncError(value.message)
+            : 'خطای تلگرام',
         );
       setNotice(ok(value));
       await refresh();
     } catch (error) {
       setNotice(error instanceof Error ? error.message : 'خطای ارتباط با سرور');
+      if (path === 'sync') await refresh().catch(() => undefined);
     } finally {
       setBusy(false);
     }
@@ -186,7 +201,9 @@ export function TelegramSettings() {
             </p>
           )}
           {settings.lastSyncError && (
-            <p role="alert">خطای همگام‌سازی: {settings.lastSyncError}</p>
+            <p role="alert">
+              خطای همگام‌سازی: {explainSyncError(settings.lastSyncError)}
+            </p>
           )}
           <div className="webhook-copy-actions">
             <button

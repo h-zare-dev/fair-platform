@@ -13,6 +13,7 @@ allowBuilds:
 overrides:
   source-map-js: ^1.2.2
   sharp: ^0.35.5
+  cross-spawn: 7.1.2
 
 # Historical GHSA-fc5q-39xc-vjpf was withdrawn by GitHub on 2026-11-18,
 # but NVD CVE-2026-112366 remains listed without a proven compatible patch.

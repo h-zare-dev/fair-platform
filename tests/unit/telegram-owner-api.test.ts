@@ -214,4 +214,59 @@ describe('Telegram Owner-only routes', () => {
     ).toEqual({ queued: 195, held: 5 });
     expect(queueAll).toHaveBeenCalledWith('day', '1405-09-10', 'a'.repeat(64));
   });
+
+  it('uses the exact selected row date and private scope with automation OFF', async () => {
+    const queueOne = vi.fn(async () => ({
+      reportId: '9',
+      deliveries: [{ role: 'ADMIN', status: 'PENDING' }],
+    }));
+    const deliveryHistory = vi.fn(async () => []);
+    const service = {
+      status: async () => ({ enabled: false }),
+      queueOne,
+      deliveryHistory,
+    } as unknown as TelegramReporting;
+    app = await createOwnerApi(
+      auth,
+      reader,
+      origin,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      service,
+    );
+    for (const [period, date] of [
+      ['day', '1405-09-10'],
+      ['week', '1405-09-07'],
+      ['month', '1405-08-01'],
+    ]) {
+      const response = await app.inject({
+        method: 'POST',
+        url: '/api/v1/owner/telegram/reports/queue',
+        headers,
+        payload: { adminId: '17', period, date, scope: 'admin', resend: true },
+      });
+      expect(response.statusCode).toBe(201);
+      expect(queueOne).toHaveBeenLastCalledWith(
+        '17',
+        period,
+        date,
+        'admin',
+        true,
+      );
+    }
+    const response = await app.inject({
+      url: '/api/v1/owner/telegram/reports/history?period=day&date=1405-09-10&adminId=17',
+      headers,
+    });
+    expect(response.statusCode).toBe(200);
+    expect(deliveryHistory).toHaveBeenCalledWith('day', '1405-09-10', '17');
+  });
 });

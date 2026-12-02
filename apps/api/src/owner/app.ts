@@ -440,10 +440,16 @@ export async function createOwnerApi(
       await requireOwner(req);
       if (!telegram) throw new HttpException('TELEGRAM_UNAVAILABLE', 503);
       const q = input(
-        z.object({ period: telegramPeriod, date: telegramDay }).strict(),
+        z
+          .object({
+            period: telegramPeriod,
+            date: telegramDay,
+            adminId: decimal.optional(),
+          })
+          .strict(),
         req.query,
       );
-      return telegram.deliveryHistory(q.period, q.date);
+      return telegram.deliveryHistory(q.period, q.date, q.adminId);
     }
     @Post('telegram/reports/queue') async telegramQueue(
       @Req() req: FastifyRequest,

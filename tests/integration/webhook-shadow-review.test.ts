@@ -3,6 +3,8 @@ import { startPostgres } from '../helpers/postgres.js';
 import { createOwnerDataSource } from '../../apps/api/dist/owner/infrastructure/database.js';
 import { NightlyShadow } from '../../apps/api/dist/owner/infrastructure/nightly-shadow.js';
 import { PostgresShadowReader } from '../../apps/api/dist/owner/infrastructure/shadow-reader.js';
+import { TelegramReporting } from '../../apps/api/dist/owner/infrastructure/telegram-reporting.js';
+import type { TelegramBotClient } from '../../apps/api/dist/owner/infrastructure/telegram-client.js';
 
 it('holds only one admin/day and books a reviewed package once on its original day', async () => {
   const pg = await startPostgres();
@@ -105,6 +107,32 @@ it('holds only one admin/day and books a reviewed package once on its original d
         pending: 0,
       });
     }
+    await db.query(
+      `INSERT INTO fair_telegram_recipients
+       (source_instance_id,billing_admin_id,username,synced_chat_id,disabled)
+       VALUES('primary',17,'sample-admin',170001,false)`,
+    );
+    const service = new TelegramReporting(
+      db,
+      { configured: true } as TelegramBotClient,
+      null,
+      '-100123450001',
+      'UTC',
+      'SATURDAY',
+      '00:50',
+      '23:50',
+    );
+    expect((await service.status()).enabled).toBe(false);
+    const queued = await service.queueOne('17', 'day', resolvedDay, 'admin');
+    expect(queued.deliveries).toEqual([
+      { role: 'ADMIN', chatId: '170001', status: 'PENDING' },
+    ]);
+    const [closed] = await db.query<{ status: string }[]>(
+      `SELECT status FROM fair_shadow_days
+       WHERE billing_admin_id=17 AND local_day=$1`,
+      [resolvedDay],
+    );
+    expect(closed?.status).toBe('PENDING_REVIEW');
     const details = await reader.liveReport({ ...range, view: 'transactions' });
     expect(details.rows).toHaveLength(2);
     expect(details.rows.filter((row) => row.amount !== null)).toHaveLength(1);

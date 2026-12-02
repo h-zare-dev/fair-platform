@@ -527,3 +527,68 @@ test('saved archive selection cannot change live reports, dashboard or settings'
   await page.getByRole('button', { name: 'هفتگی', exact: true }).click();
   expect(new URL((await weekly).url()).searchParams.has('source')).toBe(false);
 });
+
+test('Telegram send uses the clicked report row and never a separate date form', async ({
+  page,
+}) => {
+  await page.goto('/login');
+  await page
+    .getByLabel('گذرواژهٔ مدیر اصلی')
+    .fill('synthetic-browser-test-password');
+  await page.getByRole('button', { name: 'ورود به داشبورد ←' }).click();
+  await expect(page).toHaveURL(/\/dashboard$/);
+  await page.route('**/operations/accounting/reports?**', (route) => {
+    const view = new URL(route.request().url()).searchParams.get('view');
+    const base = {
+      admin: null,
+      name: null,
+      bytes: '10737418240',
+      amount: '20000',
+      pending: 0,
+      detail: null,
+      account: null,
+    };
+    return route.fulfill({
+      json: {
+        rows:
+          view === 'admins'
+            ? [{ ...base, admin: '12', name: 'FastVRay', day: '' }]
+            : [
+                { ...base, day: '1405-09-10' },
+                { ...base, day: '1405-09-09' },
+              ],
+        nextOffset: null,
+      },
+    });
+  });
+  await page.route('**/telegram/reports/history?**', (route) =>
+    route.fulfill({ json: [] }),
+  );
+  await page.route('**/telegram/reports/queue', (route) =>
+    route.fulfill({
+      status: 201,
+      json: {
+        reportId: '1',
+        deliveries: [{ role: 'ADMIN', status: 'PENDING' }],
+      },
+    }),
+  );
+  await page.goto('/reports');
+  await page.getByRole('button', { name: 'FastVRay', exact: true }).click();
+  await page.getByRole('button', { name: 'روزانه', exact: true }).click();
+  await expect(page.getByText('ارسال و پیگیری تلگرام')).toHaveCount(0);
+  const target = page.getByRole('row').filter({ hasText: '1405-09-09' });
+  await expect(target).toHaveCount(1);
+  page.once('dialog', (dialog) => void dialog.accept());
+  const queued = page.waitForRequest('**/telegram/reports/queue');
+  await target
+    .getByRole('button', { name: 'ارسال گزارش به تلگرام', exact: true })
+    .click();
+  expect((await queued).postDataJSON()).toEqual({
+    adminId: '12',
+    period: 'day',
+    date: '1405-09-09',
+    scope: 'admin',
+    resend: false,
+  });
+});

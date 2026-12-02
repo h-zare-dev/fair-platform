@@ -21,6 +21,15 @@ import {
 import { TelegramAdminSource } from './telegram-admin-sync.js';
 
 const MAX_CAMPAIGN_ADMINS = 500;
+// A closed SHADOW day is immutable. A review resolves its original ambiguity
+// items by evidence, not by rewriting its original PENDING_REVIEW status.
+const closedDayEvidence = `(d.status='SHADOW_READY' OR (
+  d.status='PENDING_REVIEW' AND d.ambiguity_count=(
+    SELECT count(*) FROM fair_shadow_items i
+    JOIN fair_shadow_review_events v USING(event_id)
+    WHERE i.day_id=d.id AND i.reason_code IS NOT NULL
+      AND i.reason_code NOT IN ('RENEWAL_EVIDENCE','UNCHANGED_OR_DECREASED')
+  )))`;
 type TargetScope = 'admin' | 'log' | 'both';
 type Recipient = {
   billing_admin_id: string;
@@ -394,7 +403,7 @@ export class TelegramReporting {
         { days: string; pending: string; not_ready: string }[]
       >(
         `SELECT count(*)::text AS days,coalesce(sum(r.pending),0)::text AS pending,
-           count(*) FILTER(WHERE d.status<>'SHADOW_READY')::text AS not_ready
+           count(*) FILTER(WHERE NOT ${closedDayEvidence})::text AS not_ready
          FROM fair_shadow_day_reports r JOIN fair_shadow_days d ON d.id=r.day_id
          WHERE r.source='primary' AND r.admin=$1 AND r.day BETWEEN $2 AND $3`,
         [adminId, bounds.start, bounds.end],
@@ -428,7 +437,7 @@ export class TelegramReporting {
         }[]
       >(
         `SELECT count(*)::text AS count,coalesce(sum(r.pending),0)::text AS pending,
-          count(*) FILTER(WHERE d.status<>'SHADOW_READY')::text AS not_ready,
+          count(*) FILTER(WHERE NOT ${closedDayEvidence})::text AS not_ready,
           coalesce(sum(amount_toman),0)::text AS amount,
           coalesce(sum(sold_bytes),0)::text AS bytes
          FROM fair_shadow_day_reports r
@@ -640,7 +649,7 @@ export class TelegramReporting {
       { admin: string; days: string; pending: string; not_ready: string }[]
     >(
       `SELECT r.admin,count(*)::text AS days,coalesce(sum(r.pending),0)::text AS pending,
-         count(*) FILTER(WHERE d.status<>'SHADOW_READY')::text AS not_ready
+         count(*) FILTER(WHERE NOT ${closedDayEvidence})::text AS not_ready
        FROM fair_shadow_day_reports r JOIN fair_shadow_days d ON d.id=r.day_id
        WHERE r.source='primary' AND r.day BETWEEN $1 AND $2
        GROUP BY r.admin ORDER BY r.admin LIMIT 501`,
@@ -790,7 +799,7 @@ export class TelegramReporting {
       const rows = await this.db.query<
         { admin: string; day: string; pending: number; ready: boolean }[]
       >(
-        `SELECT r.admin,r.day,r.pending,(d.status='SHADOW_READY') AS ready
+        `SELECT r.admin,r.day,r.pending,${closedDayEvidence} AS ready
          FROM fair_shadow_day_reports r JOIN fair_shadow_days d ON d.id=r.day_id
          WHERE r.source='primary' AND r.day>=$1 AND r.day<$2
          ORDER BY r.day DESC,r.admin LIMIT 1000`,
@@ -872,7 +881,7 @@ export class TelegramReporting {
       { admin: string; count: string; pending: string; not_ready: string }[]
     >(
       `SELECT r.admin,count(*)::text AS count,sum(r.pending)::text AS pending,
-         count(*) FILTER(WHERE d.status<>'SHADOW_READY')::text AS not_ready
+         count(*) FILTER(WHERE NOT ${closedDayEvidence})::text AS not_ready
        FROM fair_shadow_day_reports r JOIN fair_shadow_days d ON d.id=r.day_id
        WHERE r.source='primary' AND r.day BETWEEN $1 AND $2
        GROUP BY r.admin`,

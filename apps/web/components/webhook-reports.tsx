@@ -32,6 +32,7 @@ type Row = {
   pending: number;
 };
 type Page = { rows: Row[]; nextOffset: number | null };
+type ScopedPage = Page & { scope: string };
 
 export function WebhookReports() {
   const [view, setView] = useState<View>('admins');
@@ -40,7 +41,7 @@ export function WebhookReports() {
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const [offset, setOffset] = useState(0);
-  const [loadedPage, setPage] = useState<(Page & { scope: string }) | null>(null);
+  const [loadedPage, setPage] = useState<ScopedPage | null>(null);
   const [failed, setFailed] = useState(false);
   const [search, setSearch] = useState('');
   const [reason, setReason] = useState('');

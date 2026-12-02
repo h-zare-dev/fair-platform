@@ -40,9 +40,7 @@ export function WebhookReports() {
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const [offset, setOffset] = useState(0);
-  const [loadedPage, setPage] = useState<(Page & { scope: string }) | null>(
-    null,
-  );
+  const [loadedPage, setPage] = useState<(Page & { scope: string }) | null>(null);
   const [failed, setFailed] = useState(false);
   const [search, setSearch] = useState('');
   const [reason, setReason] = useState('');
@@ -270,7 +268,11 @@ export function WebhookReports() {
                       {period && (
                         <td>
                           <TelegramReportRowAction
-                            key={JSON.stringify([period, row.admin ?? admin, row.day])}
+                            key={JSON.stringify([
+                              period,
+                              row.admin ?? admin,
+                              row.day,
+                            ])}
                             period={period}
                             adminId={row.admin ?? admin}
                             adminName={row.name || name || row.admin || admin}

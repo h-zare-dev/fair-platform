@@ -84,6 +84,7 @@ export function TelegramReportRowAction({
   from,
   to,
   pending,
+  disabled = false,
 }: {
   adminId: string;
   adminName: string;
@@ -92,6 +93,7 @@ export function TelegramReportRowAction({
   from: string;
   to: string;
   pending: number;
+  disabled?: boolean;
 }) {
   const [start, end = start] = day.split(' — ');
   const date = start ?? '';
@@ -143,7 +145,8 @@ export function TelegramReportRowAction({
   }, [adminId, historyParams, valid, refresh, active]);
 
   async function send(role: 'ADMIN' | 'LOG', resend: boolean) {
-    if (!adminId || busy || !valid || partial || pending > 0) return;
+    if (disabled || !adminId || busy || !valid || partial || pending > 0)
+      return;
     const target = role === 'ADMIN' ? adminName : 'گروه مدیریت';
     if (
       !window.confirm(
@@ -175,7 +178,7 @@ export function TelegramReportRowAction({
   }
 
   async function sendAll() {
-    if (adminId || busy || !valid || partial) return;
+    if (disabled || adminId || busy || !valid || partial) return;
     setBusy(true);
     setNotice('');
     try {
@@ -211,7 +214,7 @@ export function TelegramReportRowAction({
     primary?.status ?? '',
   );
   const held = !!adminId && pending > 0;
-  const unavailable = !valid || partial || held;
+  const unavailable = disabled || !valid || partial || held;
   return (
     <div>
       {adminId ? (

@@ -4,6 +4,7 @@ import { ReportAdminFilter } from './report-admin-filter';
 import { ReportDateRangePicker } from './report-date-range-picker';
 import { shadowReasons as names } from '../lib/shadow-reasons';
 import { OwnerHeader } from './owner-header';
+import { TelegramReportRowAction } from './telegram-report-delivery';
 import { formatGiB, formatInteger, formatUtc } from '../lib/traffic';
 
 const diagnosticText: Record<string, string> = {
@@ -179,39 +180,12 @@ export function AccountingAmbiguities({
       setSaving(false);
     }
   }
-  async function sendResolvedDay(adminId: string, date: string) {
-    setSaving(true);
-    setError('');
-    try {
-      const response = await fetch('/api/v1/owner/telegram/reports/queue', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'x-fair-csrf': '1' },
-        body: JSON.stringify({
-          adminId,
-          period: 'day',
-          date,
-          scope: 'both',
-          resend: false,
-        }),
-        signal: AbortSignal.timeout(30000),
-      });
-      if (!response.ok)
-        throw new Error('گزارش هنوز آمادهٔ ارسال نیست یا تلگرام خاموش است.');
-      setRevision((v) => v + 1);
-    } catch (error) {
-      setError(
-        error instanceof Error ? error.message : 'ثبت ارسال ناموفق بود.',
-      );
-    } finally {
-      setSaving(false);
-    }
-  }
   return (
     <>
       <OwnerHeader active={reports ? 'reports' : 'dashboard'} />
       <main className="dashboard webhook-accounting" dir="rtl">
         <div className="stage">
-          حسابداری سایه · ارسال تلگرام فقط پس از فعال‌سازی Owner
+          حسابداری سایه · ارسال دستی تلگرام مستقل از ارسال خودکار
         </div>
         <div className="intro">
           <div>
@@ -329,15 +303,16 @@ export function AccountingAmbiguities({
                     </td>
                     {!reports && (
                       <td>
-                        {d.pending === 0 && (
-                          <button
-                            className="secondary"
-                            disabled={saving || busy}
-                            onClick={() => void sendResolvedDay(d.admin, d.day)}
-                          >
-                            ارسال گزارش همین روز
-                          </button>
-                        )}
+                        <TelegramReportRowAction
+                          adminId={d.admin}
+                          adminName={d.ownerName || d.admin}
+                          period="day"
+                          day={d.day}
+                          from=""
+                          to=""
+                          pending={d.pending}
+                          disabled={saving || busy}
+                        />
                       </td>
                     )}
                   </tr>

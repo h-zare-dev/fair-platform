@@ -8,9 +8,13 @@ const upstreamAdmin = z.object({
   is_disabled: z.boolean().optional(),
 });
 
+const PAGE_SIZE = 25;
+const MAX_ADMINS = 2000;
+const MAX_RESPONSE_BYTES = 128_000;
+
 const adminCollection = z.object({
-  admins: z.array(upstreamAdmin).max(100),
-  total: z.number().int().min(0).max(2000),
+  admins: z.array(upstreamAdmin).max(PAGE_SIZE),
+  total: z.number().int().min(0).max(MAX_ADMINS),
 });
 
 export type SyncedTelegramAdmin = {
@@ -59,10 +63,11 @@ export class TelegramAdminSource {
       if (!token || token.length > 1024 || /[\r\n\x00-\x1f\x7f]/.test(token))
         throw new TelegramAdminSyncError('SYNC_CREDENTIAL_INVALID');
       const admins: z.infer<typeof upstreamAdmin>[] = [];
-      for (let offset = 0; offset < 2000; offset += 100) {
+      let expectedTotal: number | undefined;
+      for (let offset = 0; offset < MAX_ADMINS; offset += PAGE_SIZE) {
         const url = new URL(this.url);
         url.searchParams.set('offset', String(offset));
-        url.searchParams.set('limit', '100');
+        url.searchParams.set('limit', String(PAGE_SIZE));
         url.searchParams.set('sort', 'username');
         const response = await this.http(url.toString(), {
           headers: {
@@ -83,19 +88,42 @@ export class TelegramAdminSource {
                 ? 'SYNC_PERMISSION_DENIED'
                 : `SYNC_HTTP_${response.status}`,
           );
-        const raw = await response.text();
-        if (raw.length > 128_000)
-          throw new TelegramAdminSyncError('SYNC_RESPONSE_TOO_LARGE');
-        const result = adminCollection.safeParse(JSON.parse(raw));
+        if (!response.body)
+          throw new TelegramAdminSyncError('SYNC_INVALID_RESPONSE');
+        const reader = response.body.getReader();
+        const chunks: Uint8Array[] = [];
+        let bytes = 0;
+        try {
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            bytes += value.byteLength;
+            if (bytes > MAX_RESPONSE_BYTES) {
+              await reader.cancel();
+              throw new TelegramAdminSyncError('SYNC_RESPONSE_TOO_LARGE');
+            }
+            chunks.push(value);
+          }
+        } finally {
+          reader.releaseLock();
+        }
+        const result = adminCollection.safeParse(
+          JSON.parse(Buffer.concat(chunks).toString('utf8')),
+        );
         if (!result.success)
           throw new TelegramAdminSyncError('SYNC_INVALID_RESPONSE');
         const parsed = result.data;
+        expectedTotal ??= parsed.total;
+        if (
+          parsed.total !== expectedTotal ||
+          parsed.admins.length !== Math.min(PAGE_SIZE, expectedTotal - offset)
+        )
+          throw new TelegramAdminSyncError('SYNC_INCOMPLETE_PAGE');
         admins.push(...parsed.admins);
-        if (admins.length === parsed.total) break;
-        if (admins.length > parsed.total || parsed.admins.length !== 100)
-          throw new Error('INCOMPLETE_UPSTREAM_PAGE');
+        if (admins.length === expectedTotal) break;
       }
-      if (admins.length === 2000) throw new Error('ADMIN_LIST_AT_CAPACITY');
+      if (admins.length !== expectedTotal)
+        throw new TelegramAdminSyncError('SYNC_INCOMPLETE_PAGE');
       const result = admins.map((admin) => ({
         id: String(admin.id),
         username: admin.username,

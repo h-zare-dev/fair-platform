@@ -128,4 +128,17 @@ describe('PasarGuard Telegram identity sync', () => {
     expect(http).toHaveBeenCalledTimes(2);
     expect(admins[199]?.id).toBe('200');
   });
+
+  it('distinguishes a missing admins:read permission without exposing the API key', async () => {
+    const client = new TelegramAdminSource(
+      'https://panel.example',
+      '/secret',
+      (async () => makeResponse({ detail: token }, 403)) as typeof fetch,
+      read,
+    );
+    await expect(client.list()).rejects.toMatchObject({
+      code: 'SYNC_PERMISSION_DENIED',
+      message: 'SYNC_PERMISSION_DENIED',
+    });
+  });
 });

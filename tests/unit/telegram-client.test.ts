@@ -77,7 +77,7 @@ describe('PasarGuard Telegram identity sync', () => {
   it('uses read-only authenticated admins endpoint and handles cleared upstream IDs', async () => {
     const http = vi.fn(async (url: unknown, options: RequestInit) => {
       expect(String(url)).toBe(
-        'https://panel.example/api/admins?offset=0&limit=100&sort=username',
+        'https://panel.example/api/admins?offset=0&limit=25&sort=username',
       );
       expect(options.method).toBe('GET');
       expect(options.headers).toMatchObject({
@@ -109,7 +109,7 @@ describe('PasarGuard Telegram identity sync', () => {
       const offset = Number(new URL(String(url)).searchParams.get('offset'));
       return makeResponse({
         total: 200,
-        admins: Array.from({ length: 100 }, (_, i) => ({
+        admins: Array.from({ length: 25 }, (_, i) => ({
           id: offset + i + 1,
           username: `admin_${offset + i + 1}`,
           telegram_id: offset + i + 1001,
@@ -125,8 +125,74 @@ describe('PasarGuard Telegram identity sync', () => {
     );
     const admins = await client.list();
     expect(admins).toHaveLength(200);
-    expect(http).toHaveBeenCalledTimes(2);
+    expect(http).toHaveBeenCalledTimes(8);
     expect(admins[199]?.id).toBe('200');
+  });
+
+  it('syncs all 153 admins with production-sized details in seven bounded pages', async () => {
+    const total = 153;
+    const offsets: number[] = [];
+    const http = vi.fn(async (url: unknown) => {
+      const params = new URL(String(url)).searchParams;
+      const offset = Number(params.get('offset'));
+      const limit = Number(params.get('limit'));
+      offsets.push(offset);
+      expect(limit).toBe(25);
+      return makeResponse({
+        total,
+        admins: Array.from(
+          { length: Math.min(limit, total - offset) },
+          (_, i) => ({
+            id: offset + i + 1,
+            username: `admin_${offset + i + 1}`,
+            telegram_id: offset + i + 1001,
+            is_disabled: false,
+            custom_variables: [{ value: 'x'.repeat(2200) }],
+          }),
+        ),
+      });
+    });
+    const client = new TelegramAdminSource(
+      'https://panel.example',
+      '/secret',
+      http as unknown as typeof fetch,
+      read,
+    );
+    const admins = await client.list();
+    expect(admins).toHaveLength(153);
+    expect(offsets).toEqual([0, 25, 50, 75, 100, 125, 150]);
+    expect(admins[152]).toEqual({
+      id: '153',
+      username: 'admin_153',
+      chatId: '1153',
+      disabled: false,
+    });
+  });
+
+  it('rejects oversized or incomplete responses instead of clearing recipients', async () => {
+    const oversized = new TelegramAdminSource(
+      'https://panel.example',
+      '/secret',
+      (async () =>
+        makeResponse({
+          admins: [],
+          total: 0,
+          extra: 'x'.repeat(128_001),
+        })) as typeof fetch,
+      read,
+    );
+    await expect(oversized.list()).rejects.toMatchObject({
+      code: 'SYNC_RESPONSE_TOO_LARGE',
+    });
+    const incomplete = new TelegramAdminSource(
+      'https://panel.example',
+      '/secret',
+      (async () => makeResponse({ admins: [], total: 153 })) as typeof fetch,
+      read,
+    );
+    await expect(incomplete.list()).rejects.toMatchObject({
+      code: 'SYNC_INCOMPLETE_PAGE',
+    });
   });
 
   it('distinguishes a missing admins:read permission without exposing the API key', async () => {

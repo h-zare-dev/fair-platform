@@ -82,13 +82,60 @@ function toman(value: string): string {
 
 const DEFAULT_SYSTEM_NAME = 'اینترنت عادلانه';
 const ones = [
-  'صفر', 'یک', 'دو', 'سه', 'چهار', 'پنج', 'شش', 'هفت', 'هشت', 'نه',
-  'ده', 'یازده', 'دوازده', 'سیزده', 'چهارده', 'پانزده', 'شانزده',
-  'هفده', 'هجده', 'نوزده',
+  'صفر',
+  'یک',
+  'دو',
+  'سه',
+  'چهار',
+  'پنج',
+  'شش',
+  'هفت',
+  'هشت',
+  'نه',
+  'ده',
+  'یازده',
+  'دوازده',
+  'سیزده',
+  'چهارده',
+  'پانزده',
+  'شانزده',
+  'هفده',
+  'هجده',
+  'نوزده',
 ];
-const tens = ['', '', 'بیست', 'سی', 'چهل', 'پنجاه', 'شصت', 'هفتاد', 'هشتاد', 'نود'];
-const hundreds = ['', 'صد', 'دویست', 'سیصد', 'چهارصد', 'پانصد', 'ششصد', 'هفتصد', 'هشتصد', 'نهصد'];
-const scales = ['', 'هزار', 'میلیون', 'میلیارد', 'تریلیون', 'کوادریلیون', 'کوینتیلیون'];
+const tens = [
+  '',
+  '',
+  'بیست',
+  'سی',
+  'چهل',
+  'پنجاه',
+  'شصت',
+  'هفتاد',
+  'هشتاد',
+  'نود',
+];
+const hundreds = [
+  '',
+  'صد',
+  'دویست',
+  'سیصد',
+  'چهارصد',
+  'پانصد',
+  'ششصد',
+  'هفتصد',
+  'هشتصد',
+  'نهصد',
+];
+const scales = [
+  '',
+  'هزار',
+  'میلیون',
+  'میلیارد',
+  'تریلیون',
+  'کوادریلیون',
+  'کوینتیلیون',
+];
 
 function groupWords(n: number): string {
   const parts: string[] = [];
@@ -108,8 +155,11 @@ export function persianIntegerWords(value: bigint): string {
   for (let scale = 0; value > 0n; scale++, value /= 1000n) {
     const group = Number(value % 1000n);
     if (!group) continue;
-    if (scale >= scales.length) throw new RangeError('NUMBER_WORDS_OUT_OF_RANGE');
-    groups.unshift([groupWords(group), scales[scale]].filter(Boolean).join(' '));
+    if (scale >= scales.length)
+      throw new RangeError('NUMBER_WORDS_OUT_OF_RANGE');
+    groups.unshift(
+      [groupWords(group), scales[scale]].filter(Boolean).join(' '),
+    );
   }
   return groups.join(' و ');
 }
@@ -117,7 +167,11 @@ export function persianIntegerWords(value: bigint): string {
 function gibParts(bytes: string) {
   const b = BigInt(bytes);
   const abs = b < 0n ? -b : b;
-  return { negative: b < 0n, whole: abs / GIB, decimal: ((abs % GIB) * 100n) / GIB };
+  return {
+    negative: b < 0n,
+    whole: abs / GIB,
+    decimal: ((abs % GIB) * 100n) / GIB,
+  };
 }
 
 export function gib(bytes: string): string {
@@ -133,17 +187,29 @@ export function gibWords(bytes: string): string {
   const prefix = negative ? 'منفی ' : '';
   if (decimal === 0n) return prefix + persianIntegerWords(whole);
   if (decimal === 50n)
-    return prefix + (whole === 0n ? 'نیم' : persianIntegerWords(whole) + ' و نیم');
+    return (
+      prefix + (whole === 0n ? 'نیم' : persianIntegerWords(whole) + ' و نیم')
+    );
   const tenths = decimal % 10n === 0n;
   const fraction = persianIntegerWords(tenths ? decimal / 10n : decimal);
-  return prefix + (whole ? persianIntegerWords(whole) + ' و ' : '') +
-    fraction + (tenths ? ' دهم' : ' صدم');
+  return (
+    prefix +
+    (whole ? persianIntegerWords(whole) + ' و ' : '') +
+    fraction +
+    (tenths ? ' دهم' : ' صدم')
+  );
 }
 
 export function telegramDate(day: string): string {
   const [year, month, date] = formatJalaliDate(parseJalaliDate(day)).split('-');
   // Explicit LTR marks keep day/month/year stable in RTL Telegram clients.
-  return '\u200e' + [date, month, year].join('/').replace(/\d/g, (digit) => '۰۱۲۳۴۵۶۷۸۹'[Number(digit)]!) + '\u200e';
+  return (
+    '\u200e' +
+    [date, month, year]
+      .join('/')
+      .replace(/\d/g, (digit) => '۰۱۲۳۴۵۶۷۸۹'[Number(digit)]!) +
+    '\u200e'
+  );
 }
 
 export type Breakdown = { bytes: string; count: number }[];

@@ -97,3 +97,23 @@ This Draft PR must not be approved for full weekly/monthly activation until an
 Owner-reviewed, immutable empty-day closure/coverage policy is implemented and
 tested. Do not weaken this check in the Telegram adapter to make totals look
 complete.
+
+
+## Persian presentation and runtime branding (2026-12-03)
+
+Set the optional `FAIR_SYSTEM_NAME=اینترنت عادلانه` in
+`/etc/fair-production/telegram.env` (root:root, mode 0600). Existing files
+without that key remain valid. API and Web read the same Compose-injected
+runtime variable; recreation of both app containers is required after editing
+it. The default display name is اینترنت عادلانه. Repository names, service
+identifiers, admin usernames, credentials and database identities are not
+renamed. The report renderer uses Persian digits, explicit day/month/year
+direction, package emoji instead of bullets, and integer/decimal number words.
+GiB words describe the displayed value truncated to two decimal places, not a
+separate calculation of accounting totals. Existing materialized reports and
+delivery attempts remain immutable; a resend reuses their original body.
+
+Open or incomplete weeks/months remain blocked. Owner Telegram routes expose
+only allowlisted rejection codes, including PERIOD_NOT_CLOSED,
+PERIOD_MISSING_DAILY_CLOSURES and PERIOD_PENDING_REVIEW; unexpected internal
+errors remain generic. No missing daily closure is fabricated.

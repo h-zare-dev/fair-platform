@@ -681,6 +681,11 @@ it('additive migrations upgrade prior schema and reverse only in disposable DB',
   expect(
     await db.query('SELECT enabled FROM fair_telegram_settings WHERE id=1'),
   ).toEqual([{ enabled: false }]);
+  // Reverting only the message extension must keep the original outbox.
+  await db.undoLastMigration({ transaction: 'all' });
+  expect(
+    await db.query("SELECT to_regclass('fair_telegram_reports')::text AS name"),
+  ).toEqual([{ name: 'fair_telegram_reports' }]);
   // Telegram adds a later, independently reversible schema migration.
   // The legacy GiB-review migration is no longer the newest migration.
   await db.undoLastMigration({ transaction: 'all' });

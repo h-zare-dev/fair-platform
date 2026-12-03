@@ -31,6 +31,22 @@ describe('Telegram Bot API transport', () => {
     expect(http).toHaveBeenCalledOnce();
   });
 
+  it('sends custom announcements as literal text, never HTML', async () => {
+    const message = 'سلام 🌷\n<متن> & اطلاعیه';
+    const http = vi.fn(async (_url: unknown, options: RequestInit) => {
+      const payload = JSON.parse(String(options.body));
+      expect(payload.text).toBe(message);
+      expect(payload).not.toHaveProperty('parse_mode');
+      return makeResponse({ ok: true, result: { message_id: 1234 } });
+    });
+    const client = new TelegramBotClient(
+      '/secret',
+      http as unknown as typeof fetch,
+      read,
+    );
+    await expect(client.send('123456', message, 'plain')).resolves.toBe('1234');
+  });
+
   it('exposes 429 retry_after, and treats blocked chat as permanent', async () => {
     const rate = new TelegramBotClient(
       '/secret',

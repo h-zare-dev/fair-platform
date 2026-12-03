@@ -1149,6 +1149,7 @@ export async function createOwnerApi(
   app.useGlobalFilters({
     catch(e: unknown, host: ArgumentsHost) {
       const status = e instanceof HttpException ? e.getStatus() : 503;
+      const response = e instanceof HttpException ? e.getResponse() : null;
       void host
         .switchToHttp()
         .getResponse<FastifyReply>()
@@ -1160,8 +1161,7 @@ export async function createOwnerApi(
               ? 'Invalid credentials or session'
               : status === 429
                 ? 'Try again later'
-                : e instanceof HttpException &&
-                    typeof e.getResponse() === 'string' &&
+                : typeof response === 'string' &&
                     [
                       'DIRECTORY_UNAVAILABLE',
                       'BOT_NOT_CONFIGURED',
@@ -1182,8 +1182,8 @@ export async function createOwnerApi(
                       'SYNC_RESPONSE_TOO_LARGE',
                       'SYNC_INCOMPLETE_PAGE',
                       'SYNC_UNAVAILABLE',
-                    ].includes(String(e.getResponse()))
-                  ? e.getResponse()
+                    ].includes(response)
+                  ? response
                   : 'Request failed',
         });
     },

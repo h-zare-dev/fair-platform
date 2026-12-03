@@ -18,6 +18,7 @@ type Status = {
   sendTime: string;
   syncTime: string;
   lastTestDelivery: Record<string, number>;
+  lastBroadcastDelivery?: Record<string, number>;
 };
 type Recipient = {
   adminId: string;
@@ -29,6 +30,12 @@ type Recipient = {
 };
 
 const syncErrors: Record<string, string> = {
+  TEST_RATE_LIMITED: 'بین دو ارسال همگانی باید حداقل ۱۵ دقیقه فاصله باشد.',
+  BROADCAST_IN_PROGRESS: 'ارسال همگانی قبلی هنوز در جریان است.',
+  NO_DELIVERY_DESTINATION: 'هیچ مقصد فعالی برای ارسال پیدا نشد.',
+  TOO_MANY_ADMINS: 'تعداد مدیران از سقف مجاز ارسال بیشتر است.',
+  INVALID_MESSAGE: 'متن پیام خالی یا نامعتبر است.',
+  RECIPIENT_PREVIEW_CHANGED: 'مقصدها تغییر کرده‌اند؛ دوباره پیش‌نمایش بگیرید.',
   SYNC_PERMISSION_DENIED:
     'کلید پاسارگارد مجوز خواندن جزئیات مدیران (admins:read) ندارد.',
   SYNC_UNAUTHORIZED: 'کلید API پاسارگارد معتبر نیست.',
@@ -46,6 +53,13 @@ export function TelegramSettings() {
   const [edits, setEdits] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
+  const [composer, setComposer] = useState(false);
+  const [message, setMessage] = useState('');
+  const [preview, setPreview] = useState<{
+    recipients: number;
+    missing: number;
+    confirmationToken: string;
+  } | null>(null);
 
   const refresh = useCallback(async () => {
     const [a, b] = await Promise.all([
@@ -73,6 +87,7 @@ export function TelegramSettings() {
     path: string,
     body: object,
     ok: (v: Record<string, unknown>) => string,
+    refreshAfter = true,
   ) {
     setBusy(true);
     setNotice('');
@@ -95,10 +110,15 @@ export function TelegramSettings() {
             : 'خطای تلگرام',
         );
       setNotice(ok(value));
-      await refresh();
+      if (refreshAfter) {
+        await refresh().catch(() => {
+          setNotice((current) => current + ' · به‌روزرسانی وضعیت ناموفق بود.');
+        });
+      }
     } catch (error) {
       setNotice(error instanceof Error ? error.message : 'خطای ارتباط با سرور');
-      if (path === 'sync') await refresh().catch(() => undefined);
+      if (path === 'sync' || path === 'connection-test')
+        await refresh().catch(() => undefined);
     } finally {
       setBusy(false);
     }
@@ -110,8 +130,8 @@ export function TelegramSettings() {
       <p className="muted">
         همه تنظیمات زمان و سرعت از ENV خوانده می‌شوند. گزارش‌ها به‌صورت پیش‌فرض
         خودکار ارسال نمی‌شوند. حتی وقتی ارسال خودکار خاموش است، فقط با دکمهٔ مشخص
-        می‌توانید به یک مدیر گزارش یا پیام «تست» بفرستید. تست همگانی فقط متن
-        «تست» ارسال می‌کند و نیاز به تأیید جداگانه دارد.
+        می‌توانید گزارش یا پیام دستی بفرستید. ارسال پیام دلخواه همگانی نیاز به
+        بررسی تعداد مقصدها و تأیید جداگانه دارد.
       </p>
       {settings && (
         <>
@@ -186,8 +206,8 @@ export function TelegramSettings() {
           {!settings.enabled && (
             <p role="status" className="muted">
               حالت آزمایشی: ارسال خودکار غیرفعال است. تست اتصال و همگام‌سازی هیچ
-              پیام تلگرامی به مدیران نمی‌فرستند. ارسال دستی یا تست یک مدیر فقط
-              پس از کلیک روی دکمهٔ همان عملیات انجام می‌شود.
+              پیام تلگرامی به مدیران نمی‌فرستند. ارسال دستی و پیام همگانی فقط
+              پس از اقدام صریح شما انجام می‌شوند.
             </p>
           )}
           {Object.keys(settings.lastTestDelivery).length > 0 && (
@@ -200,6 +220,17 @@ export function TelegramSettings() {
               · ناموفق {settings.lastTestDelivery.FAILED ?? 0}
             </p>
           )}
+          {settings.lastBroadcastDelivery &&
+            Object.keys(settings.lastBroadcastDelivery).length > 0 && (
+              <p role="status">
+                آخرین پیام همگانی: موفق{' '}
+                {settings.lastBroadcastDelivery.SENT ?? 0} · در صف{' '}
+                {(settings.lastBroadcastDelivery.PENDING ?? 0) +
+                  (settings.lastBroadcastDelivery.RETRY ?? 0) +
+                  (settings.lastBroadcastDelivery.SENDING ?? 0)}{' '}
+                · ناموفق {settings.lastBroadcastDelivery.FAILED ?? 0}
+              </p>
+            )}
           {settings.lastSyncError && (
             <p role="alert">
               خطای همگام‌سازی: {explainSyncError(settings.lastSyncError)}
@@ -243,21 +274,115 @@ export function TelegramSettings() {
             <button
               disabled={busy || !settings.botConfigured || !recipients.length}
               onClick={() => {
-                const confirmation = window.prompt(
-                  `این عملیات برای حداکثر ${settings.recipients.toLocaleString('fa-IR')} مدیر پیام «تست» می‌فرستد؛ حتی وقتی ارسال خودکار خاموش است.\nبرای تأیید آگاهانه، عبارت «تست همه» را وارد کنید:`,
-                );
-                if (confirmation === 'تست همه')
-                  void send(
-                    'test-all',
-                    { confirm: 'تست' },
-                    (d) =>
-                      `«تست» برای ${Number(d.queued ?? 0)} مقصد در صف قرار گرفت.`,
-                  );
+                setComposer(true);
+                setPreview(null);
+                setNotice('');
               }}
             >
-              ارسال «تست» به همه مدیران
+              ارسال پیام به همه مدیران
             </button>
           </div>
+          {composer && (
+            <section aria-label="ارسال پیام همگانی" className="table-card">
+              <h3>ارسال پیام همگانی</h3>
+              <p className="muted">
+                پیام به مقصدهای یکتای مدیران فعال (شخصی یا گروه) ارسال می‌شود.
+                مقصد مدیریتی جایگزین مدیر بدون آیدی نمی‌شود.
+              </p>
+              <label htmlFor="broadcast-message">متن پیام</label>
+              <textarea
+                id="broadcast-message"
+                dir="auto"
+                rows={7}
+                maxLength={3900}
+                value={message}
+                disabled={busy}
+                onChange={(e) => {
+                  setMessage(e.target.value);
+                  setPreview(null);
+                }}
+                placeholder="متن اطلاعیه را وارد کنید…"
+                style={{ width: '100%', resize: 'vertical' }}
+              />
+              <p className="muted">
+                {message.length.toLocaleString('fa-IR')} / ۳۹۰۰
+              </p>
+              {preview && (
+                <div role="status">
+                  <p>
+                    {preview.recipients.toLocaleString('fa-IR')} مقصد یکتا ·{' '}
+                    {preview.missing.toLocaleString('fa-IR')} مدیر بدون مقصد
+                  </p>
+                  <p style={{ whiteSpace: 'pre-wrap' }} dir="auto">
+                    {message}
+                  </p>
+                </div>
+              )}
+              <div className="webhook-copy-actions">
+                <button
+                  disabled={busy || !message.trim()}
+                  onClick={() => {
+                    setPreview(null);
+                    void send(
+                      'broadcast/preview',
+                      { message },
+                      (d) => {
+                        if (
+                          typeof d.confirmationToken !== 'string' ||
+                          typeof d.recipients !== 'number' ||
+                          typeof d.missing !== 'number'
+                        )
+                          throw new Error('پیش‌نمایش نامعتبر است.');
+                        setPreview({
+                          confirmationToken: d.confirmationToken,
+                          recipients: d.recipients,
+                          missing: d.missing,
+                        });
+                        return 'تعداد مقصدها بررسی شد؛ هنوز پیامی ارسال نشده است.';
+                      },
+                      false,
+                    );
+                  }}
+                >
+                  بررسی مقصدها و پیش‌نمایش
+                </button>
+                <button
+                  disabled={busy || !preview?.recipients}
+                  onClick={() => {
+                    if (
+                      !preview ||
+                      !window.confirm(
+                        `ارسال واقعی این پیام به ${preview.recipients.toLocaleString('fa-IR')} مقصد تأیید شود؟`,
+                      )
+                    )
+                      return;
+                    void send(
+                      'broadcast',
+                      { message, confirmationToken: preview.confirmationToken },
+                      (d) => {
+                        setComposer(false);
+                        setMessage('');
+                        setPreview(null);
+                        return `پیام برای ${Number(d.queued ?? 0)} مقصد در صف قرار گرفت؛ ${Number(d.missing ?? 0)} مدیر بدون مقصد.`;
+                      },
+                    );
+                  }}
+                >
+                  تأیید و ارسال پیام
+                </button>
+                <button
+                  className="secondary"
+                  disabled={busy}
+                  onClick={() => {
+                    setComposer(false);
+                    setPreview(null);
+                  }}
+                >
+                  انصراف
+                </button>
+              </div>
+            </section>
+          )}
         </>
       )}
       {notice && <p role="status">{notice}</p>}

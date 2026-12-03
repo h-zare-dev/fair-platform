@@ -110,7 +110,10 @@ describe('Persian presentation and number words', () => {
   it('round-trips every small number and samples the full zero to ten billion range', () => {
     const vocabulary = new Map<string, bigint>();
     for (const [words, values] of [
-      ['صفر یک دو سه چهار پنج شش هفت هشت نه ده یازده دوازده سیزده چهارده پانزده شانزده هفده هجده نوزده', 1],
+      [
+        'صفر یک دو سه چهار پنج شش هفت هشت نه ده یازده دوازده سیزده چهارده پانزده شانزده هفده هجده نوزده',
+        1,
+      ],
       ['بیست سی چهل پنجاه شصت هفتاد هشتاد نود', 10],
       ['صد دویست سیصد چهارصد پانصد ششصد هفتصد هشتصد نهصد', 100],
     ] as const) {
@@ -187,7 +190,9 @@ describe('Persian presentation and number words', () => {
     expect(report).toContain('گزارش روزانه نام &lt;آزمایشی&gt;');
     expect(report).toContain('مدیر: <b>Fair</b>');
     expect(report).toContain('۵۳٬۲۴۹٬۰۰۰ تومان');
-    expect(report).toContain('پنجاه و سه میلیون و دویست و چهل و نه هزار تومان');
+    expect(report).toContain(
+      'پنجاه و سه میلیون و دویست و چهل و نه هزار تومان',
+    );
     expect(report).toContain('📦 ۵۰ گیگابایت: ۳۳۴ عدد');
     expect(report).not.toContain('•');
   });

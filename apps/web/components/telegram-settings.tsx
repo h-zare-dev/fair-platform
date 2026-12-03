@@ -35,7 +35,7 @@ const syncErrors: Record<string, string> = {
   NO_DELIVERY_DESTINATION: 'هیچ مقصد فعالی برای ارسال پیدا نشد.',
   TOO_MANY_ADMINS: 'تعداد مدیران از سقف مجاز ارسال بیشتر است.',
   INVALID_MESSAGE: 'متن پیام خالی یا نامعتبر است.',
-  RECIPIENT_PREVIEW_CHANGED: 'مقصدها تغییر کرده‌اند؛ دوباره پیش‌نمایش بگیرید.',
+  RECIPIENT_PREVIEW_CHANGED: 'مقصدها تغییر کرده‌اند؛ پیش‌نمایش را تکرار کنید.',
   SYNC_PERMISSION_DENIED:
     'کلید پاسارگارد مجوز خواندن جزئیات مدیران (admins:read) ندارد.',
   SYNC_UNAUTHORIZED: 'کلید API پاسارگارد معتبر نیست.',
@@ -112,7 +112,7 @@ export function TelegramSettings() {
       setNotice(ok(value));
       if (refreshAfter) {
         await refresh().catch(() => {
-          setNotice((current) => current + ' · به‌روزرسانی وضعیت ناموفق بود.');
+          setNotice((current) => current + ' · دریافت وضعیت ناموفق بود.');
         });
       }
     } catch (error) {
@@ -130,8 +130,8 @@ export function TelegramSettings() {
       <p className="muted">
         همه تنظیمات زمان و سرعت از ENV خوانده می‌شوند. گزارش‌ها به‌صورت پیش‌فرض
         خودکار ارسال نمی‌شوند. حتی وقتی ارسال خودکار خاموش است، فقط با دکمهٔ مشخص
-        می‌توانید گزارش یا پیام دستی بفرستید. ارسال پیام دلخواه همگانی نیاز به
-        بررسی تعداد مقصدها و تأیید جداگانه دارد.
+        می‌توانید گزارش یا پیام دستی بفرستید. پیام همگانی نیاز به بررسی تعداد
+        مقصدها و تأیید جداگانه دارد.
       </p>
       {settings && (
         <>
@@ -206,8 +206,8 @@ export function TelegramSettings() {
           {!settings.enabled && (
             <p role="status" className="muted">
               حالت آزمایشی: ارسال خودکار غیرفعال است. تست اتصال و همگام‌سازی هیچ
-              پیام تلگرامی به مدیران نمی‌فرستند. ارسال دستی و پیام همگانی فقط
-              پس از اقدام صریح شما انجام می‌شوند.
+              پیام تلگرامی به مدیران نمی‌فرستند. ارسال دستی و پیام همگانی فقط پس
+              از اقدام صریح شما انجام می‌شوند.
             </p>
           )}
           {Object.keys(settings.lastTestDelivery).length > 0 && (
@@ -310,7 +310,7 @@ export function TelegramSettings() {
               {preview && (
                 <div role="status">
                   <p>
-                    {preview.recipients.toLocaleString('fa-IR')} مقصد یکتا ·{' '}
+                    {preview.recipients.toLocaleString('fa-IR')} مقصد ·{' '}
                     {preview.missing.toLocaleString('fa-IR')} مدیر بدون مقصد
                   </p>
                   <p style={{ whiteSpace: 'pre-wrap' }} dir="auto">
@@ -338,7 +338,7 @@ export function TelegramSettings() {
                           recipients: d.recipients,
                           missing: d.missing,
                         });
-                        return 'تعداد مقصدها بررسی شد؛ هنوز پیامی ارسال نشده است.';
+                        return 'پیش‌نمایش آماده است؛ پیامی ارسال نشده است.';
                       },
                       false,
                     );
@@ -358,7 +358,10 @@ export function TelegramSettings() {
                       return;
                     void send(
                       'broadcast',
-                      { message, confirmationToken: preview.confirmationToken },
+                      {
+                        message,
+                        confirmationToken: preview.confirmationToken,
+                      },
                       (d) => {
                         setComposer(false);
                         setMessage('');

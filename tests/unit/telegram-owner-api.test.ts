@@ -297,4 +297,99 @@ describe('Telegram Owner-only routes', () => {
     expect(unknown.statusCode).toBe(503);
     expect(unknown.json()).toMatchObject({ message: 'Request failed' });
   });
+
+  it('requires explicit Owner confirmation for a custom broadcast', async () => {
+    const broadcastPreview = vi.fn(async () => ({
+      recipients: 134,
+      missing: 2,
+      confirmationToken: 'a'.repeat(64),
+    }));
+    const broadcast = vi.fn(async () => ({ queued: 134, missing: 2 }));
+    const service = {
+      broadcastPreview,
+      broadcast,
+    } as unknown as TelegramReporting;
+    app = await createOwnerApi(
+      auth,
+      reader,
+      origin,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      service,
+    );
+    const url = '/api/v1/owner/telegram/broadcast';
+    const message = 'سلام مدیران 🌷\n<متن> & اطلاعیه';
+    const confirmationToken = 'a'.repeat(64);
+    const payload = { message, confirmationToken };
+    for (const [invalidHeaders, status] of [
+      [{ ...headers, cookie: '' }, 401],
+      [{ ...headers, origin: 'https://evil.example' }, 403],
+    ] as const) {
+      expect(
+        (
+          await app.inject({
+            method: 'POST',
+            url,
+            headers: invalidHeaders,
+            payload,
+          })
+        ).statusCode,
+      ).toBe(status);
+    }
+    for (const invalid of [
+      { message },
+      { ...payload, message: '  ' },
+      { ...payload, message: 'x'.repeat(3901) },
+      { ...payload, confirmationToken: 'invalid' },
+      { ...payload, chatId: '170001' },
+    ]) {
+      expect(
+        (
+          await app.inject({
+            method: 'POST',
+            url,
+            headers,
+            payload: invalid,
+          })
+        ).statusCode,
+      ).toBe(400);
+    }
+    expect(broadcast).not.toHaveBeenCalled();
+    const preview = await app.inject({
+      method: 'POST',
+      url: url + '/preview',
+      headers,
+      payload: { message },
+    });
+    expect(preview.statusCode).toBe(201);
+    expect(broadcastPreview).toHaveBeenCalledWith(message);
+    expect(broadcast).not.toHaveBeenCalled();
+    const result = await app.inject({
+      method: 'POST',
+      url,
+      headers,
+      payload,
+    });
+    expect(result.json()).toEqual({ queued: 134, missing: 2 });
+    expect(broadcast).toHaveBeenCalledWith(message, confirmationToken);
+    broadcast.mockRejectedValueOnce(
+      new TelegramReportBlocked('TEST_RATE_LIMITED'),
+    );
+    const limited = await app.inject({
+      method: 'POST',
+      url,
+      headers,
+      payload,
+    });
+    expect(limited.statusCode).toBe(409);
+    expect(limited.json()).toMatchObject({ message: 'TEST_RATE_LIMITED' });
+  });
 });

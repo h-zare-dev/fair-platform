@@ -3,7 +3,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createOwnerApi, COOKIE } from '../../apps/api/dist/owner/app.js';
 import type { OwnerAuth } from '../../apps/api/dist/owner/application/auth.js';
 import type { OperationsReader } from '../../apps/api/dist/owner/application/operations.js';
-import type { TelegramReporting } from '../../apps/api/dist/owner/infrastructure/telegram-reporting.js';
+import {
+  TelegramReportBlocked,
+  type TelegramReporting,
+} from '../../apps/api/dist/owner/infrastructure/telegram-reporting.js';
 
 const origin = 'https://panel.example';
 const auth = {
@@ -268,5 +271,30 @@ describe('Telegram Owner-only routes', () => {
     });
     expect(response.statusCode).toBe(200);
     expect(deliveryHistory).toHaveBeenCalledWith('day', '1405-09-10', '17');
+
+    for (const code of [
+      'PERIOD_NOT_CLOSED',
+      'PERIOD_MISSING_DAILY_CLOSURES',
+      'PERIOD_PENDING_REVIEW',
+    ]) {
+      queueOne.mockRejectedValueOnce(new TelegramReportBlocked(code));
+      const blocked = await app.inject({
+        method: 'POST',
+        url: '/api/v1/owner/telegram/reports/queue',
+        headers,
+        payload: { adminId: '17', period: 'week', date: '1405-09-07' },
+      });
+      expect(blocked.statusCode).toBe(409);
+      expect(blocked.json()).toMatchObject({ message: code });
+    }
+    queueOne.mockRejectedValueOnce(new Error('private upstream details'));
+    const unknown = await app.inject({
+      method: 'POST',
+      url: '/api/v1/owner/telegram/reports/queue',
+      headers,
+      payload: { adminId: '17', period: 'week', date: '1405-09-07' },
+    });
+    expect(unknown.statusCode).toBe(503);
+    expect(unknown.json()).toMatchObject({ message: 'Request failed' });
   });
 });

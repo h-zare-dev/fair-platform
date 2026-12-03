@@ -107,7 +107,7 @@ describe('Persian presentation and number words', () => {
     expect(persianIntegerWords(number)).toBe(words);
   });
 
-  it('round-trips every small number and samples the full zero to ten billion range', () => {
+  it('round-trips numbers up to ten billion', () => {
     const vocabulary = new Map<string, bigint>();
     for (const [words, values] of [
       [
@@ -163,7 +163,7 @@ describe('Persian presentation and number words', () => {
     }
   });
 
-  it('keeps fractional volume words consistent with displayed decimal precision', () => {
+  it('matches volume words to displayed decimals', () => {
     const bytes = 26624n * 1073741824n + 536870912n;
     expect(gib(String(bytes))).toBe('۲۶٬۶۲۴٫۵۰');
     expect(gibWords(String(bytes))).toBe(
@@ -174,7 +174,7 @@ describe('Persian presentation and number words', () => {
     expect(gibWords('268435456')).toBe('بیست و پنج صدم');
   });
 
-  it('displays Persian dates day/month/year and safe customizable branding', () => {
+  it('formats Persian dates and escapes branding', () => {
     expect(telegramDate('1405-09-11')).toBe('\u200e۱۱/۰۹/۱۴۰۵\u200e');
     expect(telegramDate('1403-12-30')).toBe('\u200e۳۰/۱۲/۱۴۰۳\u200e');
     const report = renderTelegramReport({
@@ -190,9 +190,7 @@ describe('Persian presentation and number words', () => {
     expect(report).toContain('گزارش روزانه نام &lt;آزمایشی&gt;');
     expect(report).toContain('مدیر: <b>Fair</b>');
     expect(report).toContain('۵۳٬۲۴۹٬۰۰۰ تومان');
-    expect(report).toContain(
-      'پنجاه و سه میلیون و دویست و چهل و نه هزار تومان',
-    );
+    expect(report).toContain('پنجاه و سه میلیون و دویست و چهل و نه هزار تومان');
     expect(report).toContain('📦 ۵۰ گیگابایت: ۳۳۴ عدد');
     expect(report).not.toContain('•');
   });

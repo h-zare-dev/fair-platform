@@ -1,0 +1,130 @@
+import { expect, it, vi } from 'vitest';
+import { startPostgres } from '../helpers/postgres.js';
+import { createOwnerDataSource } from '../../apps/api/dist/owner/infrastructure/database.js';
+import { TelegramReporting } from '../../apps/api/dist/owner/infrastructure/telegram-reporting.js';
+import type { TelegramBotClient } from '../../apps/api/dist/owner/infrastructure/telegram-client.js';
+
+it('upgrades the outbox and broadcasts exact text under production-like runtime grants', async () => {
+  const postgres = await startPostgres();
+  const db = createOwnerDataSource(postgres.getConnectionUri());
+  const runtimeUrl = new URL(postgres.getConnectionUri());
+  runtimeUrl.username = 'fair_owner_runtime';
+  runtimeUrl.password = 'synthetic-runtime-password';
+  const runtime = createOwnerDataSource(runtimeUrl.toString());
+  try {
+    await db.initialize();
+    await db.query(
+      "CREATE ROLE fair_owner_runtime LOGIN PASSWORD 'synthetic-runtime-password'",
+    );
+    await db.query('GRANT USAGE ON SCHEMA public TO fair_owner_runtime');
+    await db.runMigrations({ transaction: 'all' });
+    await db.undoLastMigration({ transaction: 'all' });
+
+    // Existing report and fixed test rows must survive an in-place migration.
+    await db.query(
+      `INSERT INTO fair_telegram_reports
+       (source_instance_id,billing_admin_id,period,start_day,end_day,
+        amount_toman,sold_bytes,package_breakdown,body,content_hash)
+       VALUES('primary',17,'day','1405-09-01','1405-09-01',
+         12345,67890,'[]','original report',repeat('a',64))`,
+    );
+    await db.query(
+      `INSERT INTO fair_telegram_deliveries
+       (kind,target_role,chat_id,body,requested_by,status)
+       VALUES('TEST','ADMIN',170001,'تست','TEST','SENT')`,
+    );
+    await db.query(
+      `INSERT INTO fair_telegram_recipients
+       (source_instance_id,billing_admin_id,username,synced_chat_id,manual_chat_id,disabled)
+       VALUES('primary',17,'group',-100123450001,NULL,false),
+             ('primary',18,'duplicate',-100123450001,NULL,false),
+             ('primary',19,'override',170002,170003,false),
+             ('primary',20,'missing',NULL,NULL,false),
+             ('primary',21,'disabled',170004,NULL,true)`,
+    );
+    const pending = await db.runMigrations({ transaction: 'all' });
+    expect(pending.map((m) => m.name)).toEqual([
+      'TelegramMessages1792900000000',
+    ]);
+    expect(await db.query('SELECT body FROM fair_telegram_reports')).toEqual([
+      { body: 'original report' },
+    ]);
+    expect(await db.query('SELECT body FROM fair_telegram_deliveries')).toEqual([
+      { body: 'تست' },
+    ]);
+    await runtime.initialize();
+
+    const send = vi.fn(() => Promise.resolve('9001'));
+    const bot = { configured: true, send } as unknown as TelegramBotClient;
+    const service = new TelegramReporting(
+      runtime,
+      bot,
+      null,
+      '-100999990001',
+      'Asia/Tehran',
+      'SATURDAY',
+      '00:50',
+      '23:50',
+    );
+
+    // This used to fail because FOR UPDATE required privileges on the audit table.
+    await expect(service.testAll()).resolves.toEqual({ queued: 2, missing: 1 });
+    await db.query(
+      "UPDATE fair_telegram_owner_actions SET created_at=now()-interval '16 minutes' WHERE action='TEST_ALL'",
+    );
+    await db.query(
+      "UPDATE fair_telegram_deliveries SET status='SENT' WHERE kind='TEST'",
+    );
+
+    const message = 'سلام مدیران 🌷\n<متن> & بدون قالب‌بندی';
+    const preview = await service.broadcastPreview(message);
+    expect(preview).toMatchObject({ recipients: 2, missing: 1 });
+    expect(send).not.toHaveBeenCalled();
+    await expect(
+      service.broadcast('متن دیگر', preview.confirmationToken),
+    ).rejects.toMatchObject({ code: 'RECIPIENT_PREVIEW_CHANGED' });
+    await expect(service.broadcastPreview('  ')).rejects.toMatchObject({
+      code: 'INVALID_MESSAGE',
+    });
+    await db.query(
+      `UPDATE fair_telegram_recipients SET manual_chat_id=170005
+       WHERE billing_admin_id=19`,
+    );
+    await expect(
+      service.broadcast(message, preview.confirmationToken),
+    ).rejects.toMatchObject({ code: 'RECIPIENT_PREVIEW_CHANGED' });
+    const updated = await service.broadcastPreview(message);
+    expect((await service.status()).enabled).toBe(false);
+    await expect(
+      service.broadcast(message, updated.confirmationToken),
+    ).resolves.toEqual({ queued: 2, missing: 1 });
+    await expect(
+      service.broadcast(message, updated.confirmationToken),
+    ).rejects.toMatchObject({ code: 'TEST_RATE_LIMITED' });
+    expect((await service.status()).lastBroadcastDelivery).toEqual({
+      PENDING: 2,
+    });
+    expect(
+      await db.query(
+        `SELECT chat_id::text,body,requested_by FROM fair_telegram_deliveries
+         WHERE kind='MESSAGE' ORDER BY chat_id`,
+      ),
+    ).toEqual([
+      { chat_id: '-100123450001', body: message, requested_by: 'MANUAL' },
+      { chat_id: '170005', body: message, requested_by: 'MANUAL' },
+    ]);
+    expect(await service.dispatchOne()).toBe(true);
+    expect(send).toHaveBeenCalledWith('-100123450001', message, 'plain');
+    expect(await service.dispatchOne(new Date(Date.now() + 5000))).toBe(true);
+    expect(send).toHaveBeenCalledWith('170005', message, 'plain');
+    expect((await service.status()).lastBroadcastDelivery).toEqual({ SENT: 2 });
+    expect((await service.status()).enabled).toBe(false);
+    expect(await db.query('SELECT body FROM fair_telegram_reports')).toEqual([
+      { body: 'original report' },
+    ]);
+  } finally {
+    if (runtime.isInitialized) await runtime.destroy();
+    if (db.isInitialized) await db.destroy();
+    await postgres.stop();
+  }
+}, 120000);

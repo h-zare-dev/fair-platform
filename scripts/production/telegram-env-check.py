@@ -14,6 +14,9 @@ ALLOWED = frozenset({
 })
 
 
+OPTIONAL = frozenset({'FAIR_SYSTEM_NAME'})
+
+
 def read_values(path: Path) -> dict[str, str]:
     rows = {}
     for line in path.read_text().splitlines():
@@ -22,10 +25,15 @@ def read_values(path: Path) -> dict[str, str]:
         if '=' not in line:
             raise ValueError('TELEGRAM_ENV_INVALID')
         key, value = line.split('=', 1)
+        if key in OPTIONAL:
+            if key in rows or not 1 <= len(value) <= 80 or value != value.strip() or re.search(r'[\x00-\x1f\x7f$#`"\\\']', value):
+                raise ValueError('TELEGRAM_SYSTEM_NAME_INVALID')
+            rows[key] = value
+            continue
         if key not in ALLOWED or key in rows or not value or re.search(r'[\s\x00-\x1f$`"\']', value):
             raise ValueError('TELEGRAM_ENV_INVALID')
         rows[key] = value
-    if set(rows) != ALLOWED:
+    if set(rows) - OPTIONAL != ALLOWED:
         raise ValueError('TELEGRAM_ENV_KEYS_INVALID')
     return rows
 

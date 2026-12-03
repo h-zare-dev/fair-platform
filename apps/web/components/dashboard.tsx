@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
 import { OwnerHeader } from './owner-header';
+import { useSystemName } from './system-name';
 import { formatGiB, formatInteger, formatUtc } from '../lib/traffic';
 interface Summary {
   pendingBatches: string;
@@ -121,6 +122,7 @@ function DataTable({
   );
 }
 export function Dashboard() {
+  const systemName = useSystemName();
   const [windowRange, setWindowRange] = useState('24h');
   const [actions, setActions] = useState<string[]>([
     'user_created',
@@ -609,7 +611,7 @@ export function Dashboard() {
           )
         )}
         <footer>
-          فِیر پلتفرم · محیط آزمایشی · بدون دریافت وجه یا صدور صورتحساب
+          {systemName} · محیط آزمایشی · بدون دریافت وجه یا صدور صورتحساب
         </footer>
       </main>
     </>

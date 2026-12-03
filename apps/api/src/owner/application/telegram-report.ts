@@ -80,19 +80,143 @@ function toman(value: string): string {
   return BigInt(value).toLocaleString('fa-IR');
 }
 
-export function gib(bytes: string): string {
+const DEFAULT_SYSTEM_NAME = 'اینترنت عادلانه';
+const ones = [
+  'صفر',
+  'یک',
+  'دو',
+  'سه',
+  'چهار',
+  'پنج',
+  'شش',
+  'هفت',
+  'هشت',
+  'نه',
+  'ده',
+  'یازده',
+  'دوازده',
+  'سیزده',
+  'چهارده',
+  'پانزده',
+  'شانزده',
+  'هفده',
+  'هجده',
+  'نوزده',
+];
+const tens = [
+  '',
+  '',
+  'بیست',
+  'سی',
+  'چهل',
+  'پنجاه',
+  'شصت',
+  'هفتاد',
+  'هشتاد',
+  'نود',
+];
+const hundreds = [
+  '',
+  'صد',
+  'دویست',
+  'سیصد',
+  'چهارصد',
+  'پانصد',
+  'ششصد',
+  'هفتصد',
+  'هشتصد',
+  'نهصد',
+];
+const scales = [
+  '',
+  'هزار',
+  'میلیون',
+  'میلیارد',
+  'تریلیون',
+  'کوادریلیون',
+  'کوینتیلیون',
+];
+
+function groupWords(n: number): string {
+  const parts: string[] = [];
+  if (n >= 100) parts.push(hundreds[Math.floor(n / 100)]!);
+  const rest = n % 100;
+  if (rest >= 20) {
+    parts.push(tens[Math.floor(rest / 10)]!);
+    if (rest % 10) parts.push(ones[rest % 10]!);
+  } else if (rest) parts.push(ones[rest]!);
+  return parts.join(' و ');
+}
+
+export function persianIntegerWords(value: bigint): string {
+  if (value === 0n) return 'صفر';
+  if (value < 0n) return 'منفی ' + persianIntegerWords(-value);
+  const groups: string[] = [];
+  for (let scale = 0; value > 0n; scale++, value /= 1000n) {
+    const group = Number(value % 1000n);
+    if (!group) continue;
+    if (scale >= scales.length)
+      throw new RangeError('NUMBER_WORDS_OUT_OF_RANGE');
+    groups.unshift(
+      [groupWords(group), scales[scale]].filter(Boolean).join(' '),
+    );
+  }
+  return groups.join(' و ');
+}
+
+function gibParts(bytes: string) {
   const b = BigInt(bytes);
-  const whole = b / GIB;
-  const decimal = ((b % GIB) * 100n) / GIB;
+  const abs = b < 0n ? -b : b;
+  return {
+    negative: b < 0n,
+    whole: abs / GIB,
+    decimal: ((abs % GIB) * 100n) / GIB,
+  };
+}
+
+export function gib(bytes: string): string {
+  const { negative, whole, decimal } = gibParts(bytes);
+  const sign = negative ? '−' : '';
   return decimal === 0n
-    ? toman(whole.toString())
-    : `${toman(whole.toString())}٫${Number(decimal).toLocaleString('fa-IR', { minimumIntegerDigits: 2, useGrouping: false })}`;
+    ? sign + toman(whole.toString())
+    : `${sign}${toman(whole.toString())}٫${Number(decimal).toLocaleString('fa-IR', { minimumIntegerDigits: 2, useGrouping: false })}`;
+}
+
+export function gibWords(bytes: string): string {
+  const { negative, whole, decimal } = gibParts(bytes);
+  const prefix = negative ? 'منفی ' : '';
+  if (decimal === 0n) return prefix + persianIntegerWords(whole);
+  if (decimal === 50n)
+    return (
+      prefix + (whole === 0n ? 'نیم' : persianIntegerWords(whole) + ' و نیم')
+    );
+  const tenths = decimal % 10n === 0n;
+  const fraction = persianIntegerWords(tenths ? decimal / 10n : decimal);
+  return (
+    prefix +
+    (whole ? persianIntegerWords(whole) + ' و ' : '') +
+    fraction +
+    (tenths ? ' دهم' : ' صدم')
+  );
+}
+
+export function telegramDate(day: string): string {
+  const [year, month, date] = formatJalaliDate(parseJalaliDate(day)).split('-');
+  // Explicit LTR marks keep day/month/year stable in RTL Telegram clients.
+  return (
+    '\u200e' +
+    [date, month, year]
+      .join('/')
+      .replace(/\d/g, (digit) => '۰۱۲۳۴۵۶۷۸۹'[Number(digit)]!) +
+    '\u200e'
+  );
 }
 
 export type Breakdown = { bytes: string; count: number }[];
 
 export function renderTelegramReport(input: {
   adminName: string;
+  systemName?: string;
   period: TelegramPeriod;
   startDay: string;
   endDay: string;
@@ -112,18 +236,21 @@ export function renderTelegramReport(input: {
     )
     .map(
       ({ bytes, count }) =>
-        `• ${gib(bytes)} گیگابایت: ${toman(String(count))} عدد`,
+        `📦 ${gib(bytes)} گیگابایت: ${toman(String(count))} عدد`,
     );
   const content = [
-    `📊 <b>گزارش ${titles[input.period]} فیر</b>`,
-    `👤 مدیر: <b>${safeText(input.adminName)}</b>`,
-    `📅 بازه: ${input.startDay === input.endDay ? input.startDay : `${input.startDay} تا ${input.endDay}`}`,
+    `📊 <b>گزارش ${titles[input.period]} ${safeText(input.systemName || DEFAULT_SYSTEM_NAME)}</b>`,
+    `👤 مدیر: <b>${safeText(input.adminName === 'ALL_ADMINS' ? 'همه مدیران' : input.adminName)}</b>`,
+    `📅 بازه: ${input.startDay === input.endDay ? telegramDate(input.startDay) : `${telegramDate(input.startDay)} تا ${telegramDate(input.endDay)}`}`,
     '',
     `📦 حجم کل: <b>${gib(input.soldBytes)} گیگابایت</b>`,
+    `(${gibWords(input.soldBytes)} گیگابایت)`,
+    '',
     `💰 مبلغ کل: <b>${toman(input.totalToman)} تومان</b>`,
+    `(${persianIntegerWords(BigInt(input.totalToman))} تومان)`,
     '',
     '📋 تعداد بسته‌های ثبت‌شده:',
-    ...(lines.length ? lines : ['• بدون فروش']),
+    ...(lines.length ? lines : ['📦 بدون فروش']),
   ].join('\n');
   if (content.length > 3900) throw new Error('TELEGRAM_REPORT_TEXT_TOO_LONG');
   return content;

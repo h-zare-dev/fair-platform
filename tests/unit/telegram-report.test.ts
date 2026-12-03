@@ -2,11 +2,14 @@ import { describe, expect, it } from 'vitest';
 import {
   completePeriodBounds,
   gib,
+  gibWords,
   jalaliSpanDays,
   parseTelegramClock,
+  persianIntegerWords,
   previousJalaliDay,
   renderTelegramReport,
   reportHash,
+  telegramDate,
   telegramTargets,
 } from '../../apps/api/src/owner/application/telegram-report.js';
 
@@ -83,5 +86,112 @@ describe('Telegram uses only the tested Fair calendar', () => {
     expect(parseTelegramClock('23:50')).toEqual({ hour: 23, minute: 50 });
     for (const bad of ['24:00', '23:60', '1:20', '00:99', '15:00Z'])
       expect(() => parseTelegramClock(bad)).toThrow('INVALID_TELEGRAM_CLOCK');
+  });
+});
+
+describe('Persian presentation and number words', () => {
+  it.each([
+    [0n, 'صفر'],
+    [11n, 'یازده'],
+    [19n, 'نوزده'],
+    [100n, 'صد'],
+    [101n, 'صد و یک'],
+    [999n, 'نهصد و نود و نه'],
+    [1000n, 'یک هزار'],
+    [1000001n, 'یک میلیون و یک'],
+    [53249000n, 'پنجاه و سه میلیون و دویست و چهل و نه هزار'],
+    [1000000000n, 'یک میلیارد'],
+    [10000000000n, 'ده میلیارد'],
+    [-150n, 'منفی صد و پنجاه'],
+  ])('spells %s correctly', (number, words) => {
+    expect(persianIntegerWords(number)).toBe(words);
+  });
+
+  it('round-trips numbers up to ten billion', () => {
+    const vocabulary = new Map<string, bigint>();
+    for (const [words, values] of [
+      [
+        'صفر یک دو سه چهار پنج شش هفت هشت نه ده یازده دوازده سیزده چهارده پانزده شانزده هفده هجده نوزده',
+        1,
+      ],
+      ['بیست سی چهل پنجاه شصت هفتاد هشتاد نود', 10],
+      ['صد دویست سیصد چهارصد پانصد ششصد هفتصد هشتصد نهصد', 100],
+    ] as const) {
+      const first = values === 1 ? 0 : values === 10 ? 20 : 100;
+      words.split(' ').forEach((word, i) => {
+        vocabulary.set(word, BigInt(first + i * values));
+      });
+    }
+    const units = new Map<string, bigint>([
+      ['هزار', 1000n],
+      ['میلیون', 1000000n],
+      ['میلیارد', 1000000000n],
+    ]);
+    function decode(text: string): bigint {
+      let total = 0n;
+      let part = 0n;
+      for (const token of text.split(' ')) {
+        if (token === 'و') continue;
+        const unit = units.get(token);
+        if (unit !== undefined) {
+          total += part * unit;
+          part = 0n;
+        } else {
+          const value = vocabulary.get(token);
+          if (value === undefined) throw new Error('Unknown number word');
+          part += value;
+        }
+      }
+      return total + part;
+    }
+    for (let n = 0n; n <= 10000n; n++)
+      expect(decode(persianIntegerWords(n))).toBe(n);
+    const max = 10000000000n;
+    for (const scale of [1000n, 1000000n, 1000000000n]) {
+      for (let group = 1n; group * scale <= max && group < 1000n; group++) {
+        const base = group * scale;
+        for (const delta of [-1n, 0n, 1n]) {
+          const n = base + delta;
+          if (n <= max) expect(decode(persianIntegerWords(n))).toBe(n);
+        }
+      }
+    }
+    let seed = 42n;
+    for (let i = 0; i < 10000; i++) {
+      seed = (seed * 1664525n + 1013904223n) % (max + 1n);
+      expect(decode(persianIntegerWords(seed))).toBe(seed);
+    }
+  });
+
+  it('matches volume words to displayed decimals', () => {
+    const bytes = 26624n * 1073741824n + 536870912n;
+    expect(gib(String(bytes))).toBe('۲۶٬۶۲۴٫۵۰');
+    expect(gibWords(String(bytes))).toBe(
+      'بیست و شش هزار و ششصد و بیست و چهار و نیم',
+    );
+    expect(gibWords('0')).toBe('صفر');
+    expect(gibWords('536870912')).toBe('نیم');
+    expect(gibWords('268435456')).toBe('بیست و پنج صدم');
+  });
+
+  it('formats Persian dates and escapes branding', () => {
+    expect(telegramDate('1405-09-11')).toBe('\u200e۱۱/۰۹/۱۴۰۵\u200e');
+    expect(telegramDate('1403-12-30')).toBe('\u200e۳۰/۱۲/۱۴۰۳\u200e');
+    const report = renderTelegramReport({
+      adminName: 'Fair',
+      systemName: 'نام <آزمایشی>',
+      period: 'day',
+      startDay: '1405-09-11',
+      endDay: '1405-09-11',
+      totalToman: '53249000',
+      soldBytes: String(26624n * 1073741824n + 536870912n),
+      breakdown: [{ bytes: String(50n * 1073741824n), count: 334 }],
+    });
+    expect(report).toContain('گزارش روزانه نام &lt;آزمایشی&gt;');
+    expect(report).toContain('مدیر: <b>Fair</b>');
+    expect(report).toContain('۵۳٬۲۴۹٬۰۰۰ تومان');
+    expect(report).toContain('پنجاه و سه میلیون و دویست و چهل و نه هزار تومان');
+    expect(report).toContain('📦 ۵۰ گیگابایت: ۳۳۴ عدد');
+    expect(report).not.toContain('•');
   });
 });

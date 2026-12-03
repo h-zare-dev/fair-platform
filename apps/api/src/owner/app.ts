@@ -1149,6 +1149,7 @@ export async function createOwnerApi(
   app.useGlobalFilters({
     catch(e: unknown, host: ArgumentsHost) {
       const status = e instanceof HttpException ? e.getStatus() : 503;
+      const response = e instanceof HttpException ? e.getResponse() : null;
       void host
         .switchToHttp()
         .getResponse<FastifyReply>()
@@ -1160,9 +1161,29 @@ export async function createOwnerApi(
               ? 'Invalid credentials or session'
               : status === 429
                 ? 'Try again later'
-                : e instanceof HttpException &&
-                    e.getResponse() === 'DIRECTORY_UNAVAILABLE'
-                  ? 'DIRECTORY_UNAVAILABLE'
+                : typeof response === 'string' &&
+                    [
+                      'DIRECTORY_UNAVAILABLE',
+                      'BOT_NOT_CONFIGURED',
+                      'TELEGRAM_UNAVAILABLE',
+                      'NO_PRIVATE_DESTINATION',
+                      'NO_DELIVERY_DESTINATION',
+                      'ADMIN_DISABLED',
+                      'PERIOD_NOT_CLOSED',
+                      'PERIOD_PENDING_REVIEW',
+                      'PERIOD_MISSING_DAILY_CLOSURES',
+                      'RECIPIENT_PREVIEW_CHANGED',
+                      'REPORT_NOT_READY',
+                      'NO_ELIGIBLE_REPORTS',
+                      'SYNC_PERMISSION_DENIED',
+                      'SYNC_UNAUTHORIZED',
+                      'SYNC_INVALID_RESPONSE',
+                      'SYNC_CREDENTIAL_INVALID',
+                      'SYNC_RESPONSE_TOO_LARGE',
+                      'SYNC_INCOMPLETE_PAGE',
+                      'SYNC_UNAVAILABLE',
+                    ].includes(response)
+                  ? response
                   : 'Request failed',
         });
     },

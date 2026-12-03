@@ -10,6 +10,7 @@ import {
   renderTelegramReport,
   reportHash,
   telegramDate,
+  telegramDateWords,
   telegramTargets,
 } from '../../apps/api/src/owner/application/telegram-report.js';
 
@@ -175,8 +176,8 @@ describe('Persian presentation and number words', () => {
   });
 
   it('formats Persian dates and escapes branding', () => {
-    expect(telegramDate('1405-09-11')).toBe('\u200e۱۱/۰۹/۱۴۰۵\u200e');
-    expect(telegramDate('1403-12-30')).toBe('\u200e۳۰/۱۲/۱۴۰۳\u200e');
+    expect(telegramDate('1405-09-11')).toBe('\u2066۱۱/۰۹/۱۴۰۵\u2069');
+    expect(telegramDate('1403-12-30')).toBe('\u2066۳۰/۱۲/۱۴۰۳\u2069');
     const report = renderTelegramReport({
       adminName: 'Fair',
       systemName: 'نام <آزمایشی>',
@@ -194,4 +195,97 @@ describe('Persian presentation and number words', () => {
     expect(report).toContain('📦 ۵۰ گیگابایت: ۳۳۴ عدد');
     expect(report).not.toContain('•');
   });
+});
+
+describe('Readable Telegram date and header spacing', () => {
+  it.each([
+    ['1405-01-01', 'اول فروردین ۱۴۰۵'],
+    ['1405-02-02', 'دوم اردیبهشت ۱۴۰۵'],
+    ['1405-03-03', 'سوم خرداد ۱۴۰۵'],
+    ['1405-04-04', 'چهارم تیر ۱۴۰۵'],
+    ['1405-05-05', 'پنجم مرداد ۱۴۰۵'],
+    ['1405-06-31', 'سی و یکم شهریور ۱۴۰۵'],
+    ['1405-07-07', 'هفتم مهر ۱۴۰۵'],
+    ['1405-08-08', 'هشتم آبان ۱۴۰۵'],
+    ['1405-09-09', 'نهم آذر ۱۴۰۵'],
+    ['1405-10-10', 'دهم دی ۱۴۰۵'],
+    ['1405-11-23', 'بیست و سوم بهمن ۱۴۰۵'],
+    ['1403-12-30', 'سی‌ام اسفند ۱۴۰۳'],
+    ['1404-12-29', 'بیست و نهم اسفند ۱۴۰۴'],
+  ])('spells %s as a Jalali date', (day, words) => {
+    expect(telegramDateWords(day)).toBe(words);
+  });
+
+  it('rejects invalid dates using the existing calendar', () => {
+    expect(() => telegramDateWords('1404-12-30')).toThrow();
+    expect(() => telegramDateWords('1405-07-31')).toThrow();
+  });
+
+  const base = {
+    adminName: 'Fair',
+    totalToman: '2400000',
+    soldBytes: String(250n * 1073741824n),
+    breakdown: [{ bytes: String(50n * 1073741824n), count: 5 }],
+  };
+
+  it('adds blank lines and words without changing the report body', () => {
+    const report = renderTelegramReport({
+      ...base,
+      period: 'day',
+      startDay: '1405-09-09',
+      endDay: '1405-09-09',
+    });
+    expect(report.split('\n')).toEqual([
+      '📊 <b>گزارش روزانه اینترنت عادلانه</b>',
+      '',
+      '👤 مدیر: <b>Fair</b>',
+      '',
+      '📅 بازه: \u2066۰۹/۰۹/۱۴۰۵\u2069',
+      '',
+      'نهم آذر ۱۴۰۵',
+      '',
+      '📦 حجم کل: <b>۲۵۰ گیگابایت</b>',
+      '(دویست و پنجاه گیگابایت)',
+      '',
+      '💰 مبلغ کل: <b>۲٬۴۰۰٬۰۰۰ تومان</b>',
+      '(دو میلیون و چهارصد هزار تومان)',
+      '',
+      '📋 تعداد بسته‌های ثبت‌شده:',
+      '📦 ۵۰ گیگابایت: ۵ عدد',
+    ]);
+  });
+
+  it.each([
+    [
+      'week',
+      '1405-09-07',
+      '1405-09-13',
+      'هفتم آذر ۱۴۰۵ تا سیزدهم آذر ۱۴۰۵',
+    ],
+    [
+      'month',
+      '1405-09-01',
+      '1405-09-30',
+      'اول آذر ۱۴۰۵ تا سی‌ام آذر ۱۴۰۵',
+    ],
+    [
+      'week',
+      '1403-12-29',
+      '1404-01-05',
+      'بیست و نهم اسفند ۱۴۰۳ تا پنجم فروردین ۱۴۰۴',
+    ],
+  ] as const)(
+    'spells both ends of a %s range',
+    (period, startDay, endDay, words) => {
+      const report = renderTelegramReport({
+        ...base,
+        period,
+        startDay,
+        endDay,
+      });
+      expect(report).toContain(
+        `📅 بازه: ${telegramDate(startDay)} تا ${telegramDate(endDay)}\n\n${words}\n\n`,
+      );
+    },
+  );
 });

@@ -202,14 +202,42 @@ export function gibWords(bytes: string): string {
 
 export function telegramDate(day: string): string {
   const [year, month, date] = formatJalaliDate(parseJalaliDate(day)).split('-');
-  // Explicit LTR marks keep day/month/year stable in RTL Telegram clients.
+  // Isolate each numeric date from surrounding RTL text and range labels.
   return (
-    '\u200e' +
+    '\u2066' +
     [date, month, year]
       .join('/')
       .replace(/\d/g, (digit) => '۰۱۲۳۴۵۶۷۸۹'[Number(digit)]!) +
-    '\u200e'
+    '\u2069'
   );
+}
+
+const jalaliMonths = [
+  'فروردین',
+  'اردیبهشت',
+  'خرداد',
+  'تیر',
+  'مرداد',
+  'شهریور',
+  'مهر',
+  'آبان',
+  'آذر',
+  'دی',
+  'بهمن',
+  'اسفند',
+];
+
+function dayOrdinal(day: number): string {
+  if (day === 1) return 'اول';
+  if (day === 3) return 'سوم';
+  if (day === 30) return 'سی‌ام';
+  if (day === 23) return 'بیست و سوم';
+  return persianIntegerWords(BigInt(day)) + 'م';
+}
+
+export function telegramDateWords(value: string): string {
+  const { year, month, day } = parseJalaliDate(value);
+  return `${dayOrdinal(day)} ${jalaliMonths[month - 1]} ${year.toLocaleString('fa-IR', { useGrouping: false })}`;
 }
 
 export type Breakdown = { bytes: string; count: number }[];
@@ -238,10 +266,18 @@ export function renderTelegramReport(input: {
       ({ bytes, count }) =>
         `📦 ${gib(bytes)} گیگابایت: ${toman(String(count))} عدد`,
     );
+  const dateWords =
+    input.startDay === input.endDay
+      ? telegramDateWords(input.startDay)
+      : `${telegramDateWords(input.startDay)} تا ${telegramDateWords(input.endDay)}`;
   const content = [
     `📊 <b>گزارش ${titles[input.period]} ${safeText(input.systemName || DEFAULT_SYSTEM_NAME)}</b>`,
+    '',
     `👤 مدیر: <b>${safeText(input.adminName === 'ALL_ADMINS' ? 'همه مدیران' : input.adminName)}</b>`,
+    '',
     `📅 بازه: ${input.startDay === input.endDay ? telegramDate(input.startDay) : `${telegramDate(input.startDay)} تا ${telegramDate(input.endDay)}`}`,
+    '',
+    dateWords,
     '',
     `📦 حجم کل: <b>${gib(input.soldBytes)} گیگابایت</b>`,
     `(${gibWords(input.soldBytes)} گیگابایت)`,

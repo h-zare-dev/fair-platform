@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { ThemeToggle } from './theme-toggle';
+import { SystemWordmark } from './system-name';
 
 export function OwnerHeader({
   active,
@@ -28,12 +29,7 @@ export function OwnerHeader({
     <>
       <header className="topbar">
         <a className="wordmark owner-home-link" href="/dashboard">
-          <span className="brand-mark" aria-hidden="true">
-            ف
-          </span>
-          <span className="brand-text">
-            فِیر پلتفرم<small>پنل مدیریت</small>
-          </span>
+          <SystemWordmark />
         </a>
         <nav className="owner-main-nav" aria-label="ناوبری اصلی">
           <a

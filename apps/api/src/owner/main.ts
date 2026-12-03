@@ -54,6 +54,7 @@ async function main() {
       FAIR_SHADOW_DELETE_CREDIT_ENABLED: z
         .enum(['true', 'false'])
         .default('false'),
+      FAIR_SYSTEM_NAME: z.string().trim().max(80).default(''),
       FAIR_TELEGRAM_BOT_TOKEN_FILE: z.string().default(''),
       FAIR_TELEGRAM_PASARGUARD_API_KEY_FILE: z.string().default(''),
       FAIR_TELEGRAM_LOG_CHAT_ID: z
@@ -183,6 +184,7 @@ async function main() {
       config.FAIR_TELEGRAM_SYNC_TIME,
       config.FAIR_TELEGRAM_SEND_INTERVAL_MS,
       config.FAIR_TELEGRAM_GROUP_INTERVAL_MS,
+      config.FAIR_SYSTEM_NAME,
     );
     const replayAudit = replayShadow
       ? new PostgresReplayShadowAudit(

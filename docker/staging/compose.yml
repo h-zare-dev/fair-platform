@@ -37,6 +37,8 @@ services:
     mem_limit: 256m
   web:
     <<: *common
+    environment:
+      FAIR_SYSTEM_NAME: ${FAIR_SYSTEM_NAME:-}
     image: ${WEB_IMAGE:?immutable digest required}
     read_only: true
     tmpfs: [/tmp]
@@ -53,6 +55,7 @@ services:
     cap_drop: [ALL]
     environment:
       OWNER_ORIGIN: https://panel.fairisfair.ir
+      FAIR_SYSTEM_NAME: ${FAIR_SYSTEM_NAME:-}
       FAIR_TIME_ZONE: ${FAIR_TIME_ZONE:-Asia/Tehran}
       FAIR_SHADOW_ENABLED: 'true'
       FAIR_SHADOW_CLOSE_TIME: '02:10'

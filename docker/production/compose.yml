@@ -43,6 +43,8 @@ services:
 
   web:
     <<: *common
+    environment:
+      FAIR_SYSTEM_NAME: ${FAIR_SYSTEM_NAME:-}
     image: ${WEB_IMAGE:?reviewed immutable Web digest required}
     read_only: true
     tmpfs: [/tmp]
@@ -60,6 +62,7 @@ services:
     cap_drop: [ALL]
     environment:
       OWNER_ORIGIN: https://${OWNER_HOST:?Owner DNS name or IPv4 address required in site.env}
+      FAIR_SYSTEM_NAME: ${FAIR_SYSTEM_NAME:-}
       FAIR_TIME_ZONE: ${FAIR_TIME_ZONE:-Asia/Tehran}
       FAIR_REPORT_CALENDAR: ${FAIR_REPORT_CALENDAR:-jalali}
       FAIR_REPORT_WEEK_START_DAY: ${FAIR_REPORT_WEEK_START_DAY:-SATURDAY}

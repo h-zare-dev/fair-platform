@@ -166,6 +166,17 @@ class TelegramReleaseGuards(unittest.TestCase):
         directory.write_text('PASARGUARD_BASE_URL=https://pasarguard.example.com\n')
         env.write_text(valid)
         telegram_env_check.validate(env, directory)
+        # Existing installations have no brand variable and remain valid.
+        without_name = '\n'.join(line for line in valid.splitlines()
+                                 if not line.startswith('FAIR_SYSTEM_NAME=')) + '\n'
+        env.write_text(without_name)
+        telegram_env_check.validate(env, directory)
+        env.write_text(without_name + 'FAIR_SYSTEM_NAME=نام سامانه جدید\n')
+        telegram_env_check.validate(env, directory)
+        for invalid_name in ('', ' ', 'a' * 81, '$SECRET', 'name#comment', 'name"quote'):
+            env.write_text(without_name + 'FAIR_SYSTEM_NAME=' + invalid_name + '\n')
+            with self.assertRaises(ValueError):
+                telegram_env_check.validate(env, directory)
         for modified in (
             valid + 'POSTGRES_IMAGE=other\n',
             valid + 'FAIR_SHADOW_ENABLED=false\n',

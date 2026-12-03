@@ -43,15 +43,15 @@ it('upgrades the outbox and broadcasts exact text under production-like runtime 
              ('primary',21,'disabled',170004,NULL,true)`,
     );
     const pending = await db.runMigrations({ transaction: 'all' });
-    expect(pending.map((m) => m.name)).toEqual([
-      'TelegramMessages1792900000000',
-    ]);
+    const migrationNames = pending.map((m) => m.name);
+    expect(migrationNames).toEqual(['TelegramMessages1792900000000']);
     expect(await db.query('SELECT body FROM fair_telegram_reports')).toEqual([
       { body: 'original report' },
     ]);
-    expect(await db.query('SELECT body FROM fair_telegram_deliveries')).toEqual([
-      { body: 'تست' },
-    ]);
+    const oldDeliveries = await db.query<{ body: string }[]>(
+      'SELECT body FROM fair_telegram_deliveries',
+    );
+    expect(oldDeliveries).toEqual([{ body: 'تست' }]);
     await runtime.initialize();
 
     const send = vi.fn(() => Promise.resolve('9001'));
@@ -117,7 +117,8 @@ it('upgrades the outbox and broadcasts exact text under production-like runtime 
     expect(send).toHaveBeenCalledWith('-100123450001', message, 'plain');
     expect(await service.dispatchOne(new Date(Date.now() + 5000))).toBe(true);
     expect(send).toHaveBeenCalledWith('170005', message, 'plain');
-    expect((await service.status()).lastBroadcastDelivery).toEqual({ SENT: 2 });
+    const finalStatus = await service.status();
+    expect(finalStatus.lastBroadcastDelivery).toEqual({ SENT: 2 });
     expect((await service.status()).enabled).toBe(false);
     expect(await db.query('SELECT body FROM fair_telegram_reports')).toEqual([
       { body: 'original report' },

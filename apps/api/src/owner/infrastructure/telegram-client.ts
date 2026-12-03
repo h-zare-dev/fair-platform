@@ -96,11 +96,15 @@ export class TelegramBotClient {
     return { id: String(value.id), username: value.username };
   }
 
-  async send(chatId: string, html: string): Promise<string> {
+  async send(
+    chatId: string,
+    text: string,
+    mode: 'html' | 'plain' = 'html',
+  ): Promise<string> {
     const value = await this.request('sendMessage', {
       chat_id: chatId,
-      text: html,
-      parse_mode: 'HTML',
+      text,
+      ...(mode === 'html' ? { parse_mode: 'HTML' } : {}),
       disable_web_page_preview: true,
     });
     if (

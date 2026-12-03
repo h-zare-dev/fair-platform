@@ -27,6 +27,13 @@ RUNTIME_GUARDS = {
     'docker/staging/api-entrypoint.sh': '185a6e6eb70a28b89805ccfddf91cbbc990a6812',
 }
 
+MESSAGE_TRANSITION = {
+    PREFIX + 'database.ts': '7833f76d1fe6e15375fa30a635c1504980316749',
+    PREFIX + 'telegram-message-migration.ts': 'b160defa2a1d0da2d611c42e63df37da56fed3fd',
+    'apps/api/src/owner/cli.ts': 'e3cd2bc904d69d83f303b1a4369cba048daac82c',
+    'apps/api/src/owner/release-check.ts': '611e62078356894b4c2e46e658d7b3181be45019',
+}
+
 
 class TelegramReleaseGuards(unittest.TestCase):
     def setUp(self):
@@ -65,11 +72,36 @@ class TelegramReleaseGuards(unittest.TestCase):
             PREFIX + 'database.ts': TELEGRAM_DB,
             PREFIX + 'telegram-migration.ts': TELEGRAM_SCHEMA,
             **RUNTIME_GUARDS,
+            **MESSAGE_TRANSITION,
         }.items():
             with self.subTest(path=path):
                 blob = (ROOT / path).read_bytes()
                 self.assertEqual(hashlib.sha1(b'blob ' + str(len(blob)).encode()
                                               + b'\0' + blob).hexdigest(), digest)
+
+    def test_message_migration_is_exact_and_requires_prior_telegram_schema(self):
+        after = {**self.after, **MESSAGE_TRANSITION}
+        self.assertEqual(self.check(before=self.after, after=after), 'telegram-messages')
+        self.assertEqual(self.check(before=after, after=after), 'none')
+        with self.assertRaisesRegex(ValueError, 'SCHEMA_OR_POSTGRES_CHANGED'):
+            self.check(before=self.before, after=after)
+        for path in MESSAGE_TRANSITION:
+            with self.subTest(path=path), self.assertRaisesRegex(ValueError, 'SCHEMA_OR_POSTGRES_CHANGED'):
+                self.check(before=self.after, after={**after, path: '0' * 40})
+        with self.assertRaisesRegex(ValueError, 'SCHEMA_OR_POSTGRES_CHANGED'):
+            self.check(before=self.after, after={**after, PREFIX + 'shadow-migration.ts': '0' * 40})
+
+    def test_message_migration_only_extends_outbox_constraints(self):
+        code = (ROOT / 'apps/api/src/owner/infrastructure/telegram-message-migration.ts').read_text()
+        up = code.split('async up(', 1)[1].split('async down(', 1)[0].upper()
+        self.assertIn('ALTER TABLE FAIR_TELEGRAM_DELIVERIES', up)
+        for forbidden in ('DROP TABLE', 'TRUNCATE', 'DELETE FROM', 'UPDATE ', 'FAIR_SHADOW', 'FAIR_REPLAY'):
+            self.assertNotIn(forbidden, up)
+        self.assertIn("'MESSAGE'", up)
+        self.assertIn("BODY='تست'", up)
+        upgrade = (ROOT / 'scripts/production/upgrade.sh').read_text()
+        self.assertIn('migrate-telegram-messages', upgrade)
+        self.assertIn('Telegram message migration declined.', upgrade)
 
     def test_rejects_missing_prior_gib_migration_or_malformed_transition(self):
         for before in ({PREFIX + 'database.ts': PREVIOUS_DB},

@@ -103,7 +103,7 @@ export class TelegramReporting {
   }
 
   async status() {
-    const [settings, sync, count, test] = await Promise.all([
+    const [settings, sync, count, test, broadcast] = await Promise.all([
       this.getSettings(),
       this.db.query<
         {
@@ -123,6 +123,16 @@ export class TelegramReporting {
            SELECT max(created_at) FROM fair_telegram_owner_actions WHERE action='TEST_ALL'
          ),'infinity'::timestamptz) GROUP BY status`,
       ),
+      this.db.query<{ status: string; count: string }[]>(
+        `SELECT d.status,count(*)::text AS count
+         FROM fair_telegram_deliveries d
+         WHERE d.kind='MESSAGE' AND d.id IN (
+           SELECT value::bigint FROM jsonb_array_elements_text(coalesce((
+             SELECT detail->'deliveryIds' FROM fair_telegram_owner_actions
+             WHERE action='BROADCAST' ORDER BY id DESC LIMIT 1
+           ),'[]'::jsonb))
+         ) GROUP BY d.status`,
+      ),
     ]);
     return {
       enabled: settings.enabled,
@@ -136,6 +146,9 @@ export class TelegramReporting {
       lastSyncError: sync[0]?.last_error ?? null,
       lastTestDelivery: Object.fromEntries(
         test.map((r) => [r.status, Number(r.count)]),
+      ),
+      lastBroadcastDelivery: Object.fromEntries(
+        broadcast.map((r) => [r.status, Number(r.count)]),
       ),
       sendTime: `${String(Math.floor(this.sendMinute / 60)).padStart(2, '0')}:${String(this.sendMinute % 60).padStart(2, '0')}`,
       syncTime: `${String(Math.floor(this.syncMinute / 60)).padStart(2, '0')}:${String(this.syncMinute % 60).padStart(2, '0')}`,
@@ -331,8 +344,8 @@ export class TelegramReporting {
       );
       const [gate] = await tx.query<{ id: string }[]>(
         `SELECT id::text FROM fair_telegram_owner_actions
-         WHERE action='TEST_ALL' AND created_at>now()-interval '15 minutes'
-         LIMIT 1 FOR UPDATE`,
+         WHERE action IN ('TEST_ALL','BROADCAST') AND created_at>now()-interval '15 minutes'
+         LIMIT 1`,
       );
       if (gate) throw new TelegramReportBlocked('TEST_RATE_LIMITED');
       await tx.query(
@@ -352,6 +365,93 @@ export class TelegramReporting {
           (a) => !a.disabled && !(a.manualChatId || a.syncedChatId),
         ).length,
       };
+    });
+  }
+
+  private async broadcastTargets() {
+    const list = await this.recipients();
+    if (list.length > MAX_CAMPAIGN_ADMINS)
+      throw new TelegramReportBlocked('TOO_MANY_ADMINS');
+    const active = list.filter((a) => !a.disabled);
+    const targets = [
+      ...new Set(
+        active
+          .map((a) => a.manualChatId || a.syncedChatId)
+          .filter((id): id is string => id !== null),
+      ),
+    ].sort();
+    return {
+      targets,
+      missing: active.filter((a) => !(a.manualChatId || a.syncedChatId)).length,
+    };
+  }
+
+  private broadcastToken(message: string, targets: string[]) {
+    return createHash('sha256')
+      .update(JSON.stringify([message, targets]))
+      .digest('hex');
+  }
+
+  private validateBroadcast(message: string) {
+    if (!this.bot.configured)
+      throw new TelegramReportBlocked('BOT_NOT_CONFIGURED');
+    if (!message.trim() || message.length > 3900 || message.includes('\0'))
+      throw new TelegramReportBlocked('INVALID_MESSAGE');
+  }
+
+  async broadcastPreview(message: string) {
+    this.validateBroadcast(message);
+    const { targets, missing } = await this.broadcastTargets();
+    return {
+      recipients: targets.length,
+      missing,
+      confirmationToken: this.broadcastToken(message, targets),
+    };
+  }
+
+  /** Owner-confirmed plain-text announcement; independent of automatic billing. */
+  async broadcast(message: string, confirmationToken: string) {
+    this.validateBroadcast(message);
+    return this.db.transaction(async (tx) => {
+      await tx.query(
+        "SELECT pg_advisory_xact_lock(hashtextextended('fair-telegram-test-all',0))",
+      );
+      const { targets, missing } = await this.broadcastTargets();
+      if (this.broadcastToken(message, targets) !== confirmationToken)
+        throw new TelegramReportBlocked('RECIPIENT_PREVIEW_CHANGED');
+      if (!targets.length)
+        throw new TelegramReportBlocked('NO_DELIVERY_DESTINATION');
+      const [gate] = await tx.query<{ id: string }[]>(
+        `SELECT id::text FROM fair_telegram_owner_actions
+         WHERE action IN ('TEST_ALL','BROADCAST')
+           AND created_at>now()-interval '15 minutes' LIMIT 1`,
+      );
+      if (gate) throw new TelegramReportBlocked('TEST_RATE_LIMITED');
+      const [pending] = await tx.query<{ id: string }[]>(
+        `SELECT id::text FROM fair_telegram_deliveries
+         WHERE kind='MESSAGE' AND status IN ('PENDING','RETRY','SENDING')
+         LIMIT 1`,
+      );
+      if (pending) {
+        throw new TelegramReportBlocked('BROADCAST_IN_PROGRESS');
+      }
+      const ids: string[] = [];
+      for (const chatId of targets) {
+        const [row] = await tx.query<{ id: string }[]>(
+          `INSERT INTO fair_telegram_deliveries
+           (kind,target_role,chat_id,body,requested_by)
+           VALUES('MESSAGE','ADMIN',$1::bigint,$2,'MANUAL') RETURNING id::text`,
+          [chatId, message],
+        );
+        if (!row) throw new Error('BROADCAST_INSERT_FAILED');
+        ids.push(row.id);
+      }
+      await tx.query(
+        `INSERT INTO fair_telegram_owner_actions(action,detail)
+         VALUES('BROADCAST',$1::jsonb)`,
+        [JSON.stringify({ recipientCount: ids.length, deliveryIds: ids })],
+      );
+      return { queued: ids.length, missing };
     });
   }
 
@@ -1062,7 +1162,10 @@ export class TelegramReporting {
       let messageId: string | null = null;
       let delay = 0;
       try {
-        messageId = await this.bot.send(record.chat_id, record.body);
+        messageId =
+          record.kind === 'MESSAGE'
+            ? await this.bot.send(record.chat_id, record.body, 'plain')
+            : await this.bot.send(record.chat_id, record.body);
       } catch (error) {
         const issue =
           error instanceof TelegramTransportError

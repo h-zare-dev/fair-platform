@@ -149,6 +149,11 @@ const telegramDay = z.string().refine((value) => {
   }
 });
 const telegramPeriod = z.enum(['day', 'week', 'month']);
+const broadcastMessage = z
+  .string()
+  .min(1)
+  .max(3900)
+  .refine((v) => !!v.trim() && !v.includes('\0'));
 const telegramChatId = z.string().regex(/^-?[1-9][0-9]{4,19}$/);
 const catalogAssignment = z
   .object({
@@ -408,6 +413,29 @@ export async function createOwnerApi(
         req,
         z.object({ confirm: z.literal('تست') }).strict(),
         () => telegram!.testAll(),
+      );
+    }
+    @Post('telegram/broadcast/preview') async telegramBroadcastPreview(
+      @Req() req: FastifyRequest,
+    ) {
+      return telegramWrite(
+        req,
+        z.object({ message: broadcastMessage }).strict(),
+        (v) => telegram!.broadcastPreview(v.message),
+      );
+    }
+    @Post('telegram/broadcast') async telegramBroadcast(
+      @Req() req: FastifyRequest,
+    ) {
+      return telegramWrite(
+        req,
+        z
+          .object({
+            message: broadcastMessage,
+            confirmationToken: z.string().regex(/^[a-f0-9]{64}$/),
+          })
+          .strict(),
+        (v) => telegram!.broadcast(v.message, v.confirmationToken),
       );
     }
     @Post('telegram/test-one') async telegramTestOne(
@@ -1168,6 +1196,10 @@ export async function createOwnerApi(
                       'TELEGRAM_UNAVAILABLE',
                       'NO_PRIVATE_DESTINATION',
                       'NO_DELIVERY_DESTINATION',
+                      'TEST_RATE_LIMITED',
+                      'BROADCAST_IN_PROGRESS',
+                      'TOO_MANY_ADMINS',
+                      'INVALID_MESSAGE',
                       'ADMIN_DISABLED',
                       'PERIOD_NOT_CLOSED',
                       'PERIOD_PENDING_REVIEW',

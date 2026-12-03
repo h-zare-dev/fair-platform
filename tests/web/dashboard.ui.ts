@@ -592,3 +592,86 @@ test('Telegram send uses the clicked report row and never a separate date form',
     resend: false,
   });
 });
+
+test('Owner composes and confirms a custom announcement with automation OFF', async ({
+  page,
+}) => {
+  await page.goto('/login');
+  await page
+    .getByLabel('گذرواژهٔ مدیر اصلی')
+    .fill('synthetic-browser-test-password');
+  await page.getByRole('button', { name: 'ورود به داشبورد ←' }).click();
+  await expect(page).toHaveURL(/\/dashboard$/);
+  let queued = false;
+  await page.route('**/telegram/status', (route) =>
+    route.fulfill({
+      json: {
+        enabled: false,
+        copyToManagement: true,
+        botConfigured: true,
+        connection: { state: 'UNTESTED', testedAt: null, username: null },
+        sourceConfigured: true,
+        managementConfigured: true,
+        recipients: 1,
+        lastSync: null,
+        lastSyncError: null,
+        sendTime: '00:50',
+        syncTime: '23:50',
+        lastTestDelivery: {},
+        lastBroadcastDelivery: queued ? { PENDING: 1 } : {},
+      },
+    }),
+  );
+  await page.route('**/telegram/recipients', (route) =>
+    route.fulfill({
+      json: [
+        {
+          adminId: '17',
+          username: 'Fair',
+          syncedChatId: '-100123450001',
+          manualChatId: null,
+          effectiveChatId: '-100123450001',
+          disabled: false,
+        },
+      ],
+    }),
+  );
+  await page.route('**/telegram/broadcast/preview', (route) =>
+    route.fulfill({
+      json: { recipients: 1, missing: 0, confirmationToken: 'a'.repeat(64) },
+    }),
+  );
+  await page.route('**/telegram/broadcast', (route) => {
+    queued = true;
+    return route.fulfill({ json: { queued: 1, missing: 0 } });
+  });
+  await page.goto('/settings/telegram');
+  await page.getByRole('button', { name: 'ارسال پیام به همه مدیران' }).click();
+  const confirm = page.getByRole('button', { name: 'تأیید و ارسال پیام' });
+  await expect(confirm).toBeDisabled();
+  const message = 'سلام مدیران 🌷\nاطلاعیه آزمایشی';
+  const editor = page.getByLabel('متن پیام');
+  await editor.fill(message);
+  await page.getByRole('button', { name: 'بررسی مقصدها و پیش‌نمایش' }).click();
+  await expect(confirm).toBeEnabled();
+  expect(queued).toBe(false);
+  await editor.fill(message + '!');
+  await expect(confirm).toBeDisabled();
+  await editor.fill(message);
+  await page.getByRole('button', { name: 'بررسی مقصدها و پیش‌نمایش' }).click();
+  await expect(confirm).toBeEnabled();
+  page.once('dialog', (dialog) => void dialog.dismiss());
+  await confirm.click();
+  expect(queued).toBe(false);
+  page.once('dialog', (dialog) => void dialog.accept());
+  const request = page.waitForRequest('**/telegram/broadcast');
+  await confirm.click();
+  expect((await request).postDataJSON()).toEqual({
+    message,
+    confirmationToken: 'a'.repeat(64),
+  });
+  await expect(
+    page.getByText('آخرین پیام همگانی:', { exact: false }),
+  ).toBeVisible();
+  expect(queued).toBe(true);
+});

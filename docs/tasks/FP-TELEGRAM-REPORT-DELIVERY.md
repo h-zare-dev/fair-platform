@@ -117,3 +117,35 @@ Open or incomplete weeks/months remain blocked. Owner Telegram routes expose
 only allowlisted rejection codes, including PERIOD_NOT_CLOSED,
 PERIOD_MISSING_DAILY_CLOSURES and PERIOD_PENDING_REVIEW; unexpected internal
 errors remain generic. No missing daily closure is fabricated.
+
+
+## Owner-directed announcement composer
+
+The mass test UI is replaced by **ارسال پیام به همه مدیران**. The Owner
+enters plain text (1–3900 UTF-16 code units, including line breaks and emoji),
+previews the number of unique active destinations, and explicitly confirms.
+Preview never queues a message. The confirmation token binds the exact text
+and sorted destinations; changed text or destinations require a fresh preview.
+Manual override takes precedence over synced IDs, including group chat IDs;
+disabled admins and those with no explicit destination are skipped. There is
+no implicit management fallback or extra management copy. The manual
+announcement is independent of the automatic statement scheduler.
+
+The separately reviewed TelegramMessages migration extends the existing
+outbox CHECK constraints to accept MESSAGE rows, without deleting or
+modifying existing rows or financial schema. The original TEST constraint
+remains intact. Messages are stored and dispatched using the existing
+persistent delivery queue, intervals and retry policy, but without Telegram
+HTML parsing. The latest broadcast counts are tied to its exact recorded
+delivery IDs. A 15-minute shared campaign cooldown and the existing 500-admin
+ceiling remain; another announcement cannot be queued while one is pending.
+The legacy test-all audit read uses the advisory transaction lock without
+FOR UPDATE because the runtime audit role has SELECT/INSERT only.
+
+Production app updates require separate approval of this exact outbox-only
+migration after the prior TelegramReports migration is installed. No
+PostgreSQL container replacement or SHADOW accounting changes are required.
+Staging can explicitly review the new migration using the telegram-messages
+approval mode. Existing message and report history is retained; reverting
+the schema after announcements exist is intentionally rejected rather than
+deleting them.

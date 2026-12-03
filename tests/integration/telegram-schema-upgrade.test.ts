@@ -19,11 +19,12 @@ it('rehearses Telegram-only upgrade on a populated pre-Telegram SHADOW database'
     const migrationClasses = previous.options.migrations;
     if (!Array.isArray(migrationClasses))
       throw new Error('EXPECTED_MIGRATION_LIST');
-    const last = migrationClasses.at(-1);
-    expect(typeof last === 'function' ? last.name : '').toBe(
+    const last = migrationClasses.slice(-2);
+    expect(last.map((m) => (typeof m === 'function' ? m.name : ''))).toEqual([
       'TelegramReports1792800000000',
-    );
-    previous.setOptions({ migrations: migrationClasses.slice(0, -1) });
+      'TelegramMessages1792900000000',
+    ]);
+    previous.setOptions({ migrations: migrationClasses.slice(0, -2) });
     await previous.initialize();
     await previous.runMigrations({ transaction: 'all' });
 
@@ -117,6 +118,7 @@ it('rehearses Telegram-only upgrade on a populated pre-Telegram SHADOW database'
     const applied = await upgraded.runMigrations({ transaction: 'all' });
     expect(applied.map((entry) => entry.name)).toEqual([
       'TelegramReports1792800000000',
+      'TelegramMessages1792900000000',
     ]);
     expect(await snapshot(upgraded, names)).toEqual(before);
     expect(
@@ -126,7 +128,11 @@ it('rehearses Telegram-only upgrade on a populated pre-Telegram SHADOW database'
     ).toEqual(reportsBefore);
     expect(
       await upgraded.query('SELECT name FROM migrations ORDER BY id'),
-    ).toEqual([...migrationsBefore, { name: 'TelegramReports1792800000000' }]);
+    ).toEqual([
+      ...migrationsBefore,
+      { name: 'TelegramReports1792800000000' },
+      { name: 'TelegramMessages1792900000000' },
+    ]);
     expect(
       await upgraded.query(
         'SELECT enabled FROM fair_telegram_settings WHERE id=1',

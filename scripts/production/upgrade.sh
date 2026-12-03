@@ -129,6 +129,10 @@ elif [[ "$migration" == telegram-reports ]]; then
   read -r -p 'Apply the reviewed additive Telegram-only migration (never alter existing SHADOW accounting)? [y/N]: ' schema_approval
   [[ "$schema_approval" == [yY] || "$schema_approval" == [yY][eE][sS] ]] || die 'Telegram migration declined.'
   "${new_compose[@]}" run --rm --no-deps -T migrate node dist/owner/cli.js migrate-telegram-reports || die 'Telegram migration failed; operator reconciliation required.'
+elif [[ "$migration" == telegram-messages ]]; then
+  read -r -p 'Apply reviewed Telegram outbox-only migration (preserves all billing and delivery rows)? [y/N]: ' schema_approval
+  [[ "$schema_approval" == [yY] || "$schema_approval" == [yY][eE][sS] ]] || die 'Telegram message migration declined.'
+  "${new_compose[@]}" run --rm --no-deps -T migrate node dist/owner/cli.js migrate-telegram-messages || die 'Telegram message migration failed; operator reconciliation required.'
 fi
 postgres_after_migration=$(docker inspect --format '{{.Id}} {{range .Mounts}}{{if eq .Destination "/var/lib/postgresql/data"}}{{.Name}}{{end}}{{end}}' fair-production-postgres-1) || die 'PostgreSQL missing after migration.'
 [[ "$postgres_before" == "$postgres_after_migration" ]] || die 'PostgreSQL identity/volume changed; operator reconciliation required.'

@@ -22,9 +22,7 @@ export default function RootLayout({
   return (
     <html lang="fa" dir="rtl">
       <body>
-        <SystemNameProvider name={systemName()}>
-          {children}
-        </SystemNameProvider>
+        <SystemNameProvider name={systemName()}>{children}</SystemNameProvider>
       </body>
     </html>
   );

@@ -69,7 +69,22 @@ def verify(candidate, previous, old_sha, migration_mode=False):
         'docker/Dockerfile.postgres': ('0262e7af28043bc61fefc1c59f626992703be58f',
                                        '1a5ad0e83f4114e79de1588851ab8eb6e7802cae'),
     }
-    if not old or (changes and not (gib_upgrade or telegram_upgrade or postgres_os_refresh)):
+    # Exact reviewed follow-up: extend only the Telegram outbox constraints.
+    # Require the preceding Telegram schema and pinned runtime to be installed.
+    message_upgrade = (
+        old.get(prefix+'telegram-migration.ts') == '4c192dda320936e160c2695553379a09b9899c2b'
+        and new.get(prefix+'telegram-migration.ts') == '4c192dda320936e160c2695553379a09b9899c2b'
+        and changes == {
+            prefix+'database.ts': ('a0dbd9eb3c5cf63a21dd5aa79fd932be3d3adf16', '7833f76d1fe6e15375fa30a635c1504980316749'),
+            prefix+'telegram-message-migration.ts': (None, 'b160defa2a1d0da2d611c42e63df37da56fed3fd'),
+            'apps/api/src/owner/cli.ts': ('8e5dd6a180f93dabeb882d296ca184ce186541df', 'e3cd2bc904d69d83f303b1a4369cba048daac82c'),
+            'apps/api/src/owner/release-check.ts': ('f9fd1b102882a772744505293c5d5c40ea23654c', '611e62078356894b4c2e46e658d7b3181be45019'),
+        }
+        and all(old.get(path) == after and new.get(path) == after
+                for path, (_, after) in guarded_runtime.items()
+                if path not in ('apps/api/src/owner/cli.ts', 'apps/api/src/owner/release-check.ts'))
+    )
+    if not old or (changes and not (gib_upgrade or telegram_upgrade or postgres_os_refresh or message_upgrade)):
         raise ValueError('SCHEMA_OR_POSTGRES_CHANGED')
     close_time = None
     for path, expected in old.items():
@@ -86,7 +101,8 @@ def verify(candidate, previous, old_sha, migration_mode=False):
                 raise ValueError('Modified installed file: ' + path)
 
     if migration_mode:
-        return 'gib-review' if gib_upgrade else 'telegram-reports' if telegram_upgrade else 'none'
+        return ('gib-review' if gib_upgrade else 'telegram-reports' if telegram_upgrade
+                else 'telegram-messages' if message_upgrade else 'none')
     return close_time or ''
 
 

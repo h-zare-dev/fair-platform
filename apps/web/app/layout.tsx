@@ -1,18 +1,31 @@
 import './globals.css';
 import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
+import { SystemNameProvider } from '../components/system-name';
 
-export const metadata: Metadata = {
-  title: 'فِیر پلتفرم | پنل مدیریت',
-  description: 'داشبورد فارسی مدیریت آزمایشی فِیر پلتفرم',
-};
+export const dynamic = 'force-dynamic';
+
+function systemName() {
+  return process.env.FAIR_SYSTEM_NAME?.trim() || 'اینترنت عادلانه';
+}
+
+export function generateMetadata(): Metadata {
+  return {
+    title: `${systemName()} | پنل مدیریت`,
+    description: `داشبورد فارسی مدیریت ${systemName()}`,
+  };
+}
 
 export default function RootLayout({
   children,
 }: Readonly<{ children: ReactNode }>) {
   return (
     <html lang="fa" dir="rtl">
-      <body>{children}</body>
+      <body>
+        <SystemNameProvider name={systemName()}>
+          {children}
+        </SystemNameProvider>
+      </body>
     </html>
   );
 }

@@ -2,6 +2,7 @@ import { redirect } from 'next/navigation';
 import { ownerSession } from '../../lib/session';
 import { Login } from '../../components/login';
 import { ThemeToggle } from '../../components/theme-toggle';
+import { SystemWordmark } from '../../components/system-name';
 export const dynamic = 'force-dynamic';
 export default async function LoginPage() {
   if ((await ownerSession()) === 'authenticated') redirect('/dashboard');
@@ -9,12 +10,7 @@ export default async function LoginPage() {
     <main className="login-shell">
       <div className="login-topbar">
         <div className="wordmark">
-          <span className="brand-mark" aria-hidden="true">
-            ف
-          </span>
-          <span className="brand-text">
-            فِیر پلتفرم<small>پنل مدیریت</small>
-          </span>
+          <SystemWordmark />
         </div>
         <ThemeToggle />
       </div>

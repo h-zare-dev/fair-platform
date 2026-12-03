@@ -3,6 +3,7 @@
 import importlib.util
 import hashlib
 import json
+import re
 from pathlib import Path
 import tempfile
 import unittest
@@ -61,6 +62,18 @@ class TelegramReleaseGuards(unittest.TestCase):
         (self.old / 'bundle.json').write_text(json.dumps(self.before if before is None else before))
         (self.new / 'bundle.json').write_text(json.dumps(self.after if after is None else after))
         return bundle_check.verify(self.new, self.old, self.revision, migration_mode=migration)
+
+    def test_backup_drill_allowlist_matches_release_proof_before_merge(self):
+        release = (ROOT / 'apps/api/src/owner/release-check.ts').read_text()
+        backup = (ROOT / 'tests/operations/backup-drill.py').read_text()
+        release_list = release.split('const approved = [', 1)[1].split('];', 1)[0]
+        backup_list = backup.split("assert proof['configuredMigrations'] == [", 1)[1].split(']', 1)[0]
+        pattern = r"'([A-Za-z]+\d{13})'"
+        approved = re.findall(pattern, release_list)
+        expected = re.findall(pattern, backup_list)
+        self.assertTrue(approved)
+        self.assertEqual(len(approved), len(set(approved)))
+        self.assertEqual(expected, sorted(approved))
 
     def test_only_exact_telegram_schema_can_upgrade(self):
         self.assertEqual(self.check(), 'telegram-reports')

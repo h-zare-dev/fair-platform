@@ -43,6 +43,8 @@ REPLAY_SOURCE_IDENTITY_MIGRATION = 'ReplaySourceIdentity1792500000000'
 REPLAY_SOURCE_IDENTITY_FILE = 'dist/owner/infrastructure/replay-source-identity-migration.js'
 TELEGRAM_MIGRATION = 'TelegramReports1792800000000'
 TELEGRAM_MIGRATION_FILE = 'dist/owner/infrastructure/telegram-migration.js'
+MESSAGE_MIGRATION = 'TelegramMessages1792900000000'
+MESSAGE_MIGRATION_FILE = 'dist/owner/infrastructure/telegram-message-migration.js'
 GIB_MIGRATION = 'GibReview1792700000000'
 GIB_MIGRATION_FILE = 'dist/owner/infrastructure/gib-review-migration.js'
 SHADOW_CREDIT_ANCHOR = b"      FAIR_SHADOW_CLOSE_TIME: '02:10'\n"
@@ -60,7 +62,7 @@ class UpgradeError(Exception):
 
 def check_compose(previous, proposed, mode='initial'):
     """Only the one exact reviewed environment mapping may be added."""
-    if mode in ('group-delete', 'opening-baseline', 'private-identity', 'replay-archive', 'password-and-archive', 'password-runtime-grant', 'replay-source-identity', 'shadow-review', 'telegram-reports', 'gib-and-telegram-reports'):
+    if mode in ('group-delete', 'opening-baseline', 'private-identity', 'replay-archive', 'password-and-archive', 'password-runtime-grant', 'replay-source-identity', 'shadow-review', 'telegram-reports', 'gib-and-telegram-reports', 'telegram-messages'):
         if proposed != previous:
             raise UpgradeError('STAGING_CONFIG_CHANGE_NOT_APPROVED')
         return
@@ -113,12 +115,15 @@ def check_proofs(approved, old, new, mode='initial'):
         'shadow-review': [('ShadowReview1792600000000', 'dist/owner/infrastructure/shadow-review-migration.js')],
         'replay-source-identity': [(REPLAY_SOURCE_IDENTITY_MIGRATION, REPLAY_SOURCE_IDENTITY_FILE)],
         'telegram-reports': [(TELEGRAM_MIGRATION, TELEGRAM_MIGRATION_FILE)],
+        'telegram-messages': [(MESSAGE_MIGRATION, MESSAGE_MIGRATION_FILE)],
         'gib-and-telegram-reports': [
             (GIB_MIGRATION, GIB_MIGRATION_FILE),
             (TELEGRAM_MIGRATION, TELEGRAM_MIGRATION_FILE),
         ],
     }
     added = additions[mode]
+    if mode == 'telegram-messages' and TELEGRAM_MIGRATION not in old.get('migrations', []):
+        raise UpgradeError('STAGING_TELEGRAM_REPORTS_REQUIRED')
     for proof in (old, new):
         if proof.get('schema') != 'fp003b-v1':
             raise UpgradeError('STAGING_MIGRATION_PROOF_INVALID')
@@ -265,6 +270,7 @@ def review_and_approve(root, settings, proposed, sha, commands, mode='initial'):
              'password-runtime-grant': 'STAGING_PASSWORD_RUNTIME_GRANT_APPROVED',
              'shadow-review': 'STAGING_SHADOW_REVIEW_APPROVED',
              'telegram-reports': 'STAGING_TELEGRAM_REPORTS_MIGRATION_APPROVED',
+             'telegram-messages': 'STAGING_TELEGRAM_MESSAGES_MIGRATION_APPROVED',
              'gib-and-telegram-reports': 'STAGING_GIB_AND_TELEGRAM_MIGRATIONS_APPROVED',
              'replay-source-identity': 'STAGING_REPLAY_SOURCE_IDENTITY_APPROVED'}
             .get(mode, 'STAGING_FP004_CONFIG_AND_MIGRATION_APPROVED'))
@@ -278,7 +284,7 @@ def main():
     if mode not in ('initial', 'group-delete', 'opening-baseline', 'accounting-shadow',
                     'shadow-audit', 'report-calendar', 'private-identity', 'replay-archive', 'password-and-archive',
                     'password-runtime-grant', 'replay-source-identity', 'shadow-review', 'telegram-reports',
-                    'gib-and-telegram-reports'):
+                    'gib-and-telegram-reports', 'telegram-messages'):
         raise UpgradeError('STAGING_OPERATOR_INVALID_INVOCATION')
     proposed = sys.stdin.buffer.read(30001)
     if len(proposed) > 30000:

@@ -382,8 +382,7 @@ export class TelegramReporting {
     ].sort();
     return {
       targets,
-      missing: active.filter((a) => !(a.manualChatId || a.syncedChatId))
-        .length,
+      missing: active.filter((a) => !(a.manualChatId || a.syncedChatId)).length,
     };
   }
 
@@ -433,7 +432,9 @@ export class TelegramReporting {
          WHERE kind='MESSAGE' AND status IN ('PENDING','RETRY','SENDING')
          LIMIT 1`,
       );
-      if (pending) throw new TelegramReportBlocked('BROADCAST_IN_PROGRESS');
+      if (pending) {
+        throw new TelegramReportBlocked('BROADCAST_IN_PROGRESS');
+      }
       const ids: string[] = [];
       for (const chatId of targets) {
         const [row] = await tx.query<{ id: string }[]>(

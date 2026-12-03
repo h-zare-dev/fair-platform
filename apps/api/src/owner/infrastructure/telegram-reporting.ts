@@ -80,6 +80,7 @@ export class TelegramReporting {
     syncTime: string,
     private readonly intervalMs: number = 1500,
     private readonly groupIntervalMs: number = 4000,
+    private readonly systemName: string = '',
   ) {
     const send = parseTelegramClock(sendTime);
     const sync = parseTelegramClock(syncTime);
@@ -486,6 +487,7 @@ export class TelegramReporting {
       );
       const name = adminId === '0' ? 'ALL_ADMINS' : owner?.username || adminId;
       const body = renderTelegramReport({
+        systemName: this.systemName,
         adminName: name,
         period,
         startDay: bounds.start,
@@ -931,6 +933,7 @@ export class TelegramReporting {
       count,
     }));
     const body = renderTelegramReport({
+      systemName: this.systemName,
       adminName: 'ALL_ADMINS',
       period,
       startDay: bounds.start,

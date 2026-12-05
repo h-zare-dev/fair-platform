@@ -171,3 +171,25 @@ password hashes, webhook payloads, subscription URLs, customer identifiers)
 to a public repository, PR, Actions artifact, workflow log or ChatGPT chat.
 An anonymized test fixture is suitable for a regular GitHub PR/CI job; keep any
 original encrypted backup and decryption key out of the workflow entirely.
+
+## Schedule settings in the Owner panel
+
+Upgrade from a deployment with the Telegram messages migration already
+applied. The reviewed updater preserves the existing PostgreSQL container and
+volume, takes its existing pre-upgrade dump, and prompts separately for the
+additive Telegram schedule migration. The migration adds only the
+`fair_telegram_settings.schedule` column and its runtime write permission.
+Keep the verified off-host backup before updating.
+
+In Telegram settings, choose the daily, weekly and monthly periods, enter the
+Tehran nightly close, sync and send times, then save the schedule. The running
+services pick up the settings on their next scheduler tick. Existing ENV times
+are the defaults until the Owner saves overrides. Bot credentials, upstream
+configuration, management destination and rate limits remain host settings.
+
+For a staged handover where the old bot still sends the monthly statement,
+save daily and weekly on and monthly off before enabling the master automatic
+switch. Disabling an individual period cancels only outstanding automatic
+deliveries for that period. Manual sends remain available. Automatic sends
+require a finalized accounting day or a complete week/month within the
+activation window. Keep `FAIR_SHADOW_ENABLED=true` to collect and close days.

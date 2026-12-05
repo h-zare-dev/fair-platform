@@ -43,10 +43,10 @@ type Recipient = {
 };
 const reportPeriods = ['day', 'week', 'month'] as const;
 type ScheduleUpdate = {
-  periods?: Record<TelegramPeriod, boolean>;
-  closeTime?: string;
-  syncTime?: string;
-  sendTime?: string;
+  periods?: Record<TelegramPeriod, boolean> | undefined;
+  closeTime?: string | undefined;
+  syncTime?: string | undefined;
+  sendTime?: string | undefined;
 };
 type SettingsRow = {
   schedule: ScheduleUpdate & {
@@ -263,7 +263,7 @@ export class TelegramReporting {
         [enabled, copyToManagement, day, JSON.stringify(schedule)],
       );
     });
-    await this.audit('SETTINGS', { enabled, copyToManagement });
+    await this.audit('SETTINGS', { enabled, copyToManagement, ...update });
     return this.status();
   }
 

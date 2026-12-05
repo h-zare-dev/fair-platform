@@ -375,9 +375,30 @@ export async function createOwnerApi(
           .object({
             enabled: z.boolean(),
             copyToManagement: z.boolean(),
+            periods: z
+              .object({
+                day: z.boolean(),
+                week: z.boolean(),
+                month: z.boolean(),
+              })
+              .strict()
+              .optional(),
+            closeTime: z
+              .string()
+              .regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/)
+              .optional(),
+            sendTime: z
+              .string()
+              .regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/)
+              .optional(),
+            syncTime: z
+              .string()
+              .regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/)
+              .optional(),
           })
           .strict(),
-        (v) => telegram!.setSettings(v.enabled, v.copyToManagement),
+        ({ enabled, copyToManagement, ...schedule }) =>
+          telegram!.setSettings(enabled, copyToManagement, schedule),
       );
     }
     @Post('telegram/connection-test') async telegramConnectionTest(

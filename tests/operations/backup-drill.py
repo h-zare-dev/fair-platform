@@ -79,8 +79,8 @@ try:
         'ReplaySourceIdentity1792500000000',
         'ShadowReview1792600000000',
         'TelegramMessages1792900000000',
-        'TelegramSchedule1793000000000',
         'TelegramReports1792800000000',
+        'TelegramSchedule1793000000000',
     ]
     assert set(proof['migrations']) == set(proof['configuredMigrations'])
     assert len(proof['hashes']) == len(proof['configuredMigrations']) and all(len(h) == 64 for h in proof['hashes'].values())

@@ -668,7 +668,9 @@ test('Owner composes and confirms a custom announcement with automation OFF', as
     syncTime: '23:50',
   });
   await expect(page.getByText('زمان‌بندی ذخیره شد.')).toBeVisible();
-  await expect(page.getByLabel('ارسال ماهانه', { exact: true })).not.toBeChecked();
+  await expect(
+    page.getByLabel('ارسال ماهانه', { exact: true }),
+  ).not.toBeChecked();
   await page.getByRole('button', { name: 'ارسال پیام به همه مدیران' }).click();
   const confirm = page.getByRole('button', { name: 'تأیید و ارسال پیام' });
   await expect(confirm).toBeDisabled();

@@ -681,6 +681,10 @@ it('additive migrations upgrade prior schema and reverse only in disposable DB',
   expect(
     await db.query('SELECT enabled FROM fair_telegram_settings WHERE id=1'),
   ).toEqual([{ enabled: false }]);
+  expect(
+    await db.query('SELECT schedule FROM fair_telegram_settings WHERE id=1'),
+  ).toEqual([{ schedule: {} }]);
+  await db.undoLastMigration({ transaction: 'all' });
   // Reverting only the message extension must keep the original outbox.
   await db.undoLastMigration({ transaction: 'all' });
   expect(
@@ -995,4 +999,80 @@ it('shows the account, owner and separate actor recorded on a review event', asy
       amountToman: '20000',
     }),
   ]);
+});
+
+it('preserves existing accounting evidence and settings through the schedule upgrade', async () => {
+  await db.query(`WITH reports AS (
+    INSERT INTO fair_telegram_reports
+      (source_instance_id,billing_admin_id,period,start_day,end_day,amount_toman,sold_bytes,package_breakdown,body,content_hash)
+    VALUES ('primary',42,'month','1405-08-01','1405-08-30',100000,53687091200,'[]','month fixture',repeat('a',64)),
+           ('primary',42,'week','1405-08-01','1405-08-07',100000,53687091200,'[]','week fixture',repeat('b',64))
+    RETURNING id,body
+  )
+  INSERT INTO fair_telegram_deliveries(report_id,kind,target_role,chat_id,body,requested_by)
+  SELECT id,'REPORT','ADMIN',123456,body,'AUTO' FROM reports`);
+  const snapshot = () =>
+    db.query(`SELECT
+    (SELECT to_jsonb(s) - 'schedule' FROM fair_telegram_settings s WHERE id=1) AS settings,
+    (SELECT jsonb_agg(to_jsonb(d) ORDER BY d.day_id) FROM fair_shadow_day_reports d) AS totals,
+    (SELECT jsonb_agg(to_jsonb(r) ORDER BY r.id) FROM fair_telegram_reports r) AS reports,
+    (SELECT jsonb_agg(to_jsonb(d) ORDER BY d.id) FROM fair_telegram_deliveries d) AS deliveries`);
+  const original: unknown = await snapshot();
+  await db.undoLastMigration({ transaction: 'all' });
+  expect(await snapshot()).toEqual(original);
+  await db.runMigrations({ transaction: 'all' });
+  expect(await snapshot()).toEqual(original);
+
+  const { TelegramReporting } =
+    await import('../../apps/api/dist/owner/infrastructure/telegram-reporting.js');
+  const { TelegramBotClient } =
+    await import('../../apps/api/dist/owner/infrastructure/telegram-client.js');
+  const reporting = new TelegramReporting(
+    db,
+    new TelegramBotClient(''),
+    null,
+    null,
+    'Asia/Tehran',
+    'SATURDAY',
+    '02:40',
+    '23:50',
+    1500,
+    4000,
+    '',
+    '00:10',
+  );
+  expect(await reporting.accountingCloseTime()).toBe('00:10');
+  const periods = { day: true, week: true, month: false };
+  await expect(
+    reporting.setSettings(false, false, {
+      periods,
+      closeTime: '00:15',
+      sendTime: '00:25',
+      syncTime: '23:45',
+    }),
+  ).resolves.toMatchObject({
+    enabled: false,
+    periods,
+    sendTime: '00:25',
+    syncTime: '23:45',
+  });
+  expect(await reporting.accountingCloseTime()).toBe('00:15');
+  expect(
+    await db.query(`SELECT r.period,d.status FROM fair_telegram_deliveries d
+    JOIN fair_telegram_reports r ON r.id=d.report_id WHERE r.billing_admin_id=42 ORDER BY r.period`),
+  ).toEqual([
+    { period: 'month', status: 'FAILED' },
+    { period: 'week', status: 'PENDING' },
+  ]);
+
+  await expect(
+    reporting.setSettings(false, false, { sendTime: '00:05' }),
+  ).rejects.toMatchObject({ code: 'SEND_BEFORE_CLOSE' });
+  expect(await reporting.status()).toMatchObject({
+    periods,
+    sendTime: '00:25',
+  });
+  await expect(db.undoLastMigration({ transaction: 'all' })).rejects.toThrow(
+    'SAVED_TELEGRAM_SCHEDULE_EXISTS',
+  );
 });

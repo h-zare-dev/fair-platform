@@ -41,7 +41,17 @@ type Recipient = {
   manual_chat_id: string | null;
   disabled: boolean;
 };
+const reportPeriods = ['day', 'week', 'month'] as const;
+type ScheduleUpdate = {
+  periods?: Record<TelegramPeriod, boolean>;
+  closeTime?: string;
+  syncTime?: string;
+  sendTime?: string;
+};
 type SettingsRow = {
+  schedule: ScheduleUpdate & {
+    starts?: Partial<Record<TelegramPeriod, string>>;
+  };
   enabled: boolean;
   enabled_since_day: string | null;
   copy_to_management: boolean;
@@ -81,6 +91,7 @@ export class TelegramReporting {
     private readonly intervalMs: number = 1500,
     private readonly groupIntervalMs: number = 4000,
     private readonly systemName: string = '',
+    private readonly defaultCloseTime: string = '02:10',
   ) {
     const send = parseTelegramClock(sendTime);
     const sync = parseTelegramClock(syncTime);
@@ -94,9 +105,27 @@ export class TelegramReporting {
     return localJalaliDate(now, this.zone);
   }
 
+  private clocks(settings: SettingsRow) {
+    const clock = (minutes: number) =>
+      `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
+    return {
+      closeTime: settings.schedule?.closeTime ?? this.defaultCloseTime,
+      sendTime: settings.schedule?.sendTime ?? clock(this.sendMinute),
+      syncTime: settings.schedule?.syncTime ?? clock(this.syncMinute),
+    };
+  }
+
+  private periodEnabled(settings: SettingsRow, period: TelegramPeriod) {
+    return settings.schedule?.periods?.[period] ?? true;
+  }
+
+  async accountingCloseTime() {
+    return this.clocks(await this.getSettings()).closeTime;
+  }
+
   private async getSettings(): Promise<SettingsRow> {
     const rows = await this.db.query<SettingsRow[]>(
-      'SELECT enabled,enabled_since_day,copy_to_management,changed_at FROM fair_telegram_settings WHERE id=1',
+      'SELECT enabled,enabled_since_day,copy_to_management,changed_at,schedule FROM fair_telegram_settings WHERE id=1',
     );
     if (!rows[0]) throw new Error('TELEGRAM_SETTINGS_MISSING');
     return rows[0];
@@ -150,12 +179,20 @@ export class TelegramReporting {
       lastBroadcastDelivery: Object.fromEntries(
         broadcast.map((r) => [r.status, Number(r.count)]),
       ),
-      sendTime: `${String(Math.floor(this.sendMinute / 60)).padStart(2, '0')}:${String(this.sendMinute % 60).padStart(2, '0')}`,
-      syncTime: `${String(Math.floor(this.syncMinute / 60)).padStart(2, '0')}:${String(this.syncMinute % 60).padStart(2, '0')}`,
+      ...this.clocks(settings),
+      periods: {
+        day: this.periodEnabled(settings, 'day'),
+        week: this.periodEnabled(settings, 'week'),
+        month: this.periodEnabled(settings, 'month'),
+      },
     };
   }
 
-  async setSettings(enabled: boolean, copyToManagement: boolean) {
+  async setSettings(
+    enabled: boolean,
+    copyToManagement: boolean,
+    update: ScheduleUpdate = {},
+  ) {
     if (enabled && !this.bot.configured)
       throw new TelegramReportBlocked('BOT_NOT_CONFIGURED');
     if (enabled && !this.source)
@@ -179,9 +216,24 @@ export class TelegramReporting {
     const day = this.day();
     await this.db.transaction(async (tx) => {
       const [previous] = await tx.query<SettingsRow[]>(
-        'SELECT enabled FROM fair_telegram_settings WHERE id=1 FOR UPDATE',
+        'SELECT enabled,schedule FROM fair_telegram_settings WHERE id=1 FOR UPDATE',
       );
       if (!previous) throw new Error('TELEGRAM_SETTINGS_MISSING');
+      const schedule = { ...previous.schedule, ...update };
+      const clocks = this.clocks({ ...previous, schedule });
+      if (
+        (update.closeTime || update.sendTime) &&
+        clocks.sendTime < clocks.closeTime
+      )
+        throw new TelegramReportBlocked('SEND_BEFORE_CLOSE');
+      if (update.periods) {
+        const starts = { ...schedule.starts };
+        for (const period of reportPeriods) {
+          if (update.periods[period] && !this.periodEnabled(previous, period))
+            starts[period] = day;
+        }
+        schedule.starts = starts;
+      }
       if (previous.enabled !== enabled) {
         // Never revive an AUTO obligation from before this activation window.
         // Keep the historical delivery row for the Owner to inspect/resend.
@@ -192,11 +244,23 @@ export class TelegramReporting {
              AND status IN ('PENDING','RETRY','SENDING')`,
         );
       }
+      const disabled = reportPeriods.filter(
+        (period) => schedule.periods?.[period] === false,
+      );
+      if (disabled.length) {
+        await tx.query(
+          `UPDATE fair_telegram_deliveries d SET status='FAILED',
+            last_error='AUTO_DISABLED',claimed_until=NULL,updated_at=now()
+           FROM fair_telegram_reports r WHERE r.id=d.report_id AND r.period=ANY($1::text[])
+             AND d.requested_by='AUTO' AND d.status IN ('PENDING','RETRY','SENDING')`,
+          [disabled],
+        );
+      }
       await tx.query(
         `UPDATE fair_telegram_settings SET enabled=$1,copy_to_management=$2,
          enabled_since_day=CASE WHEN $1::boolean AND NOT enabled THEN $3 ELSE enabled_since_day END,
-         changed_at=now() WHERE id=1`,
-        [enabled, copyToManagement, day],
+         changed_at=now(),schedule=$4::jsonb WHERE id=1`,
+        [enabled, copyToManagement, day, JSON.stringify(schedule)],
       );
     });
     await this.audit('SETTINGS', { enabled, copyToManagement });
@@ -636,7 +700,10 @@ export class TelegramReporting {
   ) {
     const settings = await this.getSettings();
     // The global switch controls the scheduler, not explicitly requested sends.
-    if (requestedBy === 'AUTO' && !settings.enabled)
+    if (
+      requestedBy === 'AUTO' &&
+      (!settings.enabled || !this.periodEnabled(settings, period))
+    )
       throw new TelegramReportBlocked('TELEGRAM_AUTOMATION_DISABLED');
     if (requestedBy === 'MANUAL' && !this.bot.configured)
       throw new TelegramReportBlocked('BOT_NOT_CONFIGURED');
@@ -881,12 +948,13 @@ export class TelegramReporting {
 
   private async scheduleAutomatic(now: Date) {
     if (this.scheduling) return;
-    if (localMinute(now, this.zone) < this.sendMinute) return;
     this.scheduling = true;
     try {
       const settings = await this.getSettings();
       if (!settings.enabled || !settings.enabled_since_day || !this.source)
         return;
+      const send = parseTelegramClock(this.clocks(settings).sendTime);
+      if (localMinute(now, this.zone) < send.hour * 60 + send.minute) return;
       const today = this.day(now);
       // When upstream ID sync is configured, do not broadcast to stale cached
       // recipients after a missed or failed pre-report sync. An Owner can run
@@ -931,7 +999,13 @@ export class TelegramReporting {
             AND local_day=$2) AS held`,
           [row.admin, row.day],
         );
-        if (held?.held) continue; // Owner sends the resolved held day explicitly.
+        if (
+          held?.held ||
+          !this.periodEnabled(settings, 'day') ||
+          row.day <
+            (settings.schedule?.starts?.day ?? settings.enabled_since_day)
+        )
+          continue;
         try {
           await this.queueOne(row.admin, 'day', row.day, 'both', false, 'AUTO');
         } catch (error) {
@@ -943,8 +1017,11 @@ export class TelegramReporting {
       for (const period of ['week', 'month'] as const) {
         const bounds = completePeriodBounds(yesterday, period, this.weekStart);
         if (
+          !this.periodEnabled(settings, period) ||
           bounds.end !== yesterday ||
-          bounds.start < settings.enabled_since_day
+          bounds.start < settings.enabled_since_day ||
+          bounds.start <
+            (settings.schedule?.starts?.[period] ?? settings.enabled_since_day)
         )
           continue;
         const admins = [
@@ -977,7 +1054,12 @@ export class TelegramReporting {
         }
         await this.queueAggregate(period, yesterday);
       }
-      await this.queueAggregate('day', yesterday);
+      if (
+        this.periodEnabled(settings, 'day') &&
+        yesterday >=
+          (settings.schedule?.starts?.day ?? settings.enabled_since_day)
+      )
+        await this.queueAggregate('day', yesterday);
     } finally {
       this.scheduling = false;
     }
@@ -1082,7 +1164,13 @@ export class TelegramReporting {
   }
 
   async schedulerTick(now: Date = new Date()) {
-    if (this.source && localMinute(now, this.zone) >= this.syncMinute) {
+    const sync = parseTelegramClock(
+      this.clocks(await this.getSettings()).syncTime,
+    );
+    if (
+      this.source &&
+      localMinute(now, this.zone) >= sync.hour * 60 + sync.minute
+    ) {
       try {
         await this.syncAdmins(false);
       } catch {
@@ -1109,17 +1197,25 @@ export class TelegramReporting {
             requested_by: string;
             role: string;
             attempts: number;
+            period: TelegramPeriod | null;
           }[]
         >(
-          `SELECT id::text,chat_id::text,body,kind,requested_by,target_role AS role,attempts
+          `SELECT id::text,chat_id::text,body,kind,requested_by,target_role AS role,attempts,
+             (SELECT period FROM fair_telegram_reports WHERE id=report_id) AS period
            FROM fair_telegram_deliveries WHERE
              ((status IN ('PENDING','RETRY') AND next_attempt_at<=now())
              OR (status='SENDING' AND claimed_until<now()))
            AND (kind='TEST' OR requested_by='MANUAL'
-             OR (requested_by='AUTO' AND $1::boolean))
+             OR (requested_by='AUTO' AND $1::boolean AND EXISTS (
+               SELECT 1 FROM fair_telegram_reports r WHERE r.id=report_id AND r.period=ANY($2::text[]))))
            ORDER BY CASE WHEN kind='TEST' THEN 0 WHEN target_role='ADMIN' THEN 1 ELSE 2 END,id
            LIMIT 30 FOR UPDATE SKIP LOCKED`,
-          [settings.enabled],
+          [
+            settings.enabled,
+            reportPeriods.filter((period) =>
+              this.periodEnabled(settings, period),
+            ),
+          ],
         );
         const timestamp = now.getTime();
         const selected = rows.find(
@@ -1142,9 +1238,13 @@ export class TelegramReporting {
         return { ...selected, attempts: selected.attempts + 1 };
       });
       if (!record) return false;
+      const current =
+        record.requested_by === 'AUTO' ? await this.getSettings() : null;
       if (
-        record.requested_by === 'AUTO' &&
-        !(await this.getSettings()).enabled
+        current &&
+        (!current.enabled ||
+          !record.period ||
+          !this.periodEnabled(current, record.period))
       ) {
         await this.db.query(
           `UPDATE fair_telegram_deliveries SET status='FAILED',

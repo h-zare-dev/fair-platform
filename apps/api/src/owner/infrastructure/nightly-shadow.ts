@@ -214,7 +214,7 @@ export class NightlyShadow {
       throw new RangeError('INVALID_SHADOW_SOURCE');
   }
 
-  private inNightWindow(now: Date): boolean {
+  private inNightWindow(now: Date, closeTime: string): boolean {
     const parts = new Intl.DateTimeFormat('en-GB', {
       timeZone: this.zone,
       hour: '2-digit',
@@ -223,7 +223,7 @@ export class NightlyShadow {
     }).formatToParts(now);
     const clock = `${parts.find((p) => p.type === 'hour')?.value}:${parts.find((p) => p.type === 'minute')?.value}`;
     // Running late backfills during the day would violate the Owner's nightly-only rule.
-    const [hour, minute] = this.runAfter.split(':').map(Number);
+    const [hour, minute] = closeTime.split(':').map(Number);
     const minutes = hour! * 60 + minute!;
     const [currentHour, currentMinute] = clock.split(':').map(Number);
     const current = currentHour! * 60 + currentMinute!;
@@ -231,8 +231,8 @@ export class NightlyShadow {
   }
 
   /** A bounded catch-up batch; older days are replayed only in following night windows. */
-  async run(now = new Date()): Promise<number> {
-    if (!this.inNightWindow(now)) return 0;
+  async run(now = new Date(), closeTime = this.runAfter): Promise<number> {
+    if (!this.inNightWindow(now, closeTime)) return 0;
     const [existingZone] = await this.db.query<{ time_zone: string }[]>(
       'SELECT time_zone FROM fair_shadow_days WHERE time_zone<>$1 LIMIT 1',
       [this.zone],

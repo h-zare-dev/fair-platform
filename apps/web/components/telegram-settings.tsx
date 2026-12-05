@@ -17,6 +17,8 @@ type Status = {
   lastSyncError: string | null;
   sendTime: string;
   syncTime: string;
+  closeTime: string;
+  periods: Record<'day' | 'week' | 'month', boolean>;
   lastTestDelivery: Record<string, number>;
   lastBroadcastDelivery?: Record<string, number>;
 };
@@ -30,6 +32,8 @@ type Recipient = {
 };
 
 const syncErrors: Record<string, string> = {
+  SEND_BEFORE_CLOSE:
+    'زمان ارسال باید پس از زمان بستن حساب یا هم‌زمان با آن باشد.',
   TEST_RATE_LIMITED: 'بین دو ارسال همگانی باید حداقل ۱۵ دقیقه فاصله باشد.',
   BROADCAST_IN_PROGRESS: 'ارسال همگانی قبلی هنوز در جریان است.',
   NO_DELIVERY_DESTINATION: 'هیچ مقصد فعالی برای ارسال پیدا نشد.',
@@ -49,6 +53,10 @@ function explainSyncError(code: string): string {
 
 export function TelegramSettings() {
   const [settings, setSettings] = useState<Status | null>(null);
+  const [schedule, setSchedule] = useState<Pick<
+    Status,
+    'closeTime' | 'sendTime' | 'syncTime' | 'periods'
+  > | null>(null);
   const [recipients, setRecipients] = useState<Recipient[]>([]);
   const [edits, setEdits] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
@@ -74,6 +82,12 @@ export function TelegramSettings() {
     const status = (await a.json()) as Status;
     const rows = (await b.json()) as Recipient[];
     setSettings(status);
+    setSchedule({
+      closeTime: status.closeTime,
+      sendTime: status.sendTime,
+      syncTime: status.syncTime,
+      periods: status.periods,
+    });
     setRecipients(rows);
     setEdits(
       Object.fromEntries(rows.map((r) => [r.adminId, r.manualChatId ?? ''])),
@@ -128,8 +142,8 @@ export function TelegramSettings() {
     <section className="table-card" dir="rtl" aria-label="تنظیمات تلگرام">
       <h2>مدیریت ارسال تلگرام</h2>
       <p className="muted">
-        همه تنظیمات زمان و سرعت از ENV خوانده می‌شوند. گزارش‌ها به‌صورت پیش‌فرض
-        خودکار ارسال نمی‌شوند. حتی وقتی ارسال خودکار خاموش است، فقط با دکمهٔ مشخص
+        زمان‌ها را به وقت تهران تنظیم کنید. گزارش‌ها به‌صورت پیش‌فرض خودکار
+        ارسال نمی‌شوند. حتی وقتی ارسال خودکار خاموش است، فقط با دکمهٔ مشخص
         می‌توانید گزارش یا پیام دستی بفرستید. پیام همگانی نیاز به بررسی تعداد
         مقصدها و تأیید جداگانه دارد.
       </p>
@@ -146,7 +160,7 @@ export function TelegramSettings() {
                   if (
                     enabled &&
                     !window.confirm(
-                      `ارسال خودکار از دوره‌های بعد از امروز، ساعت ${settings.sendTime} به وقت تهران فعال می‌شود.\n\nربات قبلی باید قبل از این کار متوقف شده باشد. ادامه می‌دهید؟`,
+                      `ارسال خودکار از دوره‌های بعد از امروز، ساعت ${settings.sendTime} به وقت تهران فعال می‌شود.\n\nارسال همان دوره‌ها در ربات قبلی باید متوقف شده باشد. ادامه می‌دهید؟`,
                     )
                   )
                     return;
@@ -163,7 +177,7 @@ export function TelegramSettings() {
                   );
                 }}
               />
-              ارسال خودکار روزانه، هفتگی و ماهانه (پیش‌فرض خاموش)
+              فعال‌سازی ارسال خودکار
             </label>
             <label>
               <input
@@ -184,6 +198,84 @@ export function TelegramSettings() {
               کپی صورت‌حساب مدیران به گروه مدیریت
             </label>
           </div>
+          {schedule && (
+            <form
+              className="filters"
+              onSubmit={(event) => {
+                event.preventDefault();
+                if (
+                  settings.enabled &&
+                  (['day', 'week', 'month'] as const).some(
+                    (period) =>
+                      schedule.periods[period] && !settings.periods[period],
+                  ) &&
+                  !window.confirm(
+                    'ارسال زمان‌بندی‌شدهٔ دوره‌های تازه در ربات قبلی متوقف شده است؟',
+                  )
+                )
+                  return;
+                void send(
+                  'settings',
+                  {
+                    enabled: settings.enabled,
+                    copyToManagement: settings.copyToManagement,
+                    ...schedule,
+                  },
+                  () => 'زمان‌بندی ذخیره شد.',
+                );
+              }}
+            >
+              {(
+                [
+                  ['day', 'روزانه'],
+                  ['week', 'هفتگی'],
+                  ['month', 'ماهانه'],
+                ] as const
+              ).map(([period, label]) => (
+                <label key={period}>
+                  <input
+                    type="checkbox"
+                    checked={schedule.periods[period]}
+                    disabled={busy}
+                    onChange={(event) =>
+                      setSchedule({
+                        ...schedule,
+                        periods: {
+                          ...schedule.periods,
+                          [period]: event.target.checked,
+                        },
+                      })
+                    }
+                  />
+                  ارسال {label}
+                </label>
+              ))}
+              {(
+                [
+                  ['closeTime', 'ساعت بستن حساب'],
+                  ['syncTime', 'ساعت همگام‌سازی مدیران'],
+                  ['sendTime', 'ساعت ارسال گزارش'],
+                ] as const
+              ).map(([field, label]) => (
+                <label key={field}>
+                  {label}
+                  <input
+                    type="time"
+                    required
+                    dir="ltr"
+                    value={schedule[field]}
+                    disabled={busy}
+                    onChange={(event) =>
+                      setSchedule({ ...schedule, [field]: event.target.value })
+                    }
+                  />
+                </label>
+              ))}
+              <button type="submit" disabled={busy}>
+                ذخیرهٔ زمان‌بندی
+              </button>
+            </form>
+          )}
           <p>
             ربات: {settings.botConfigured ? 'توکن تنظیم‌شده' : 'بدون توکن'} ·
             وضعیت اتصال:{' '}

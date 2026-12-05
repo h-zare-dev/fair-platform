@@ -84,7 +84,16 @@ def verify(candidate, previous, old_sha, migration_mode=False):
                 for path, (_, after) in guarded_runtime.items()
                 if path not in ('apps/api/src/owner/cli.ts', 'apps/api/src/owner/release-check.ts'))
     )
-    if not old or (changes and not (gib_upgrade or telegram_upgrade or postgres_os_refresh or message_upgrade)):
+    schedule_upgrade = changes == {
+        prefix+'database.ts': ('7833f76d1fe6e15375fa30a635c1504980316749', 'ca3239c6fe2c7f7ffdbb4706db49251ef8b4b784'),
+        prefix+'telegram-schedule-migration.ts': (None, 'cf30174d9da687d069b88527c812c26b0393c3ba'),
+        'apps/api/src/owner/cli.ts': ('e3cd2bc904d69d83f303b1a4369cba048daac82c', '2eae54dea001c6083069219ce014f171786222a4'),
+        'apps/api/src/owner/release-check.ts': ('611e62078356894b4c2e46e658d7b3181be45019', 'be0ab81ac69f5528f226ad5db1f5b261afcbd108'),
+    } and all(old.get(path) == after and new.get(path) == after
+              for path, (_, after) in guarded_runtime.items()
+              if path not in ('apps/api/src/owner/cli.ts', 'apps/api/src/owner/release-check.ts'))
+    if not old or (changes and not (gib_upgrade or telegram_upgrade or postgres_os_refresh
+                                    or message_upgrade or schedule_upgrade)):
         raise ValueError('SCHEMA_OR_POSTGRES_CHANGED')
     close_time = None
     for path, expected in old.items():
@@ -102,7 +111,8 @@ def verify(candidate, previous, old_sha, migration_mode=False):
 
     if migration_mode:
         return ('gib-review' if gib_upgrade else 'telegram-reports' if telegram_upgrade
-                else 'telegram-messages' if message_upgrade else 'none')
+                else 'telegram-messages' if message_upgrade
+                else 'telegram-schedule' if schedule_upgrade else 'none')
     return close_time or ''
 
 

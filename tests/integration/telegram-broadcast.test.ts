@@ -19,6 +19,7 @@ it('upgrades the outbox and broadcasts exact text under production-like runtime 
     await db.query('GRANT USAGE ON SCHEMA public TO fair_owner_runtime');
     await db.runMigrations({ transaction: 'all' });
     await db.undoLastMigration({ transaction: 'all' });
+    await db.undoLastMigration({ transaction: 'all' });
 
     // Existing report and fixed test rows must survive an in-place migration.
     await db.query(
@@ -44,7 +45,10 @@ it('upgrades the outbox and broadcasts exact text under production-like runtime 
     );
     const pending = await db.runMigrations({ transaction: 'all' });
     const migrationNames = pending.map((m) => m.name);
-    expect(migrationNames).toEqual(['TelegramMessages1792900000000']);
+    expect(migrationNames).toEqual([
+      'TelegramMessages1792900000000',
+      'TelegramSchedule1793000000000',
+    ]);
     expect(await db.query('SELECT body FROM fair_telegram_reports')).toEqual([
       { body: 'original report' },
     ]);
@@ -66,6 +70,14 @@ it('upgrades the outbox and broadcasts exact text under production-like runtime 
       '00:50',
       '23:50',
     );
+
+    await expect(
+      service.setSettings(false, false, {
+        periods: { day: true, week: true, month: false },
+        closeTime: '00:10',
+        sendTime: '00:20',
+      }),
+    ).resolves.toMatchObject({ sendTime: '00:20' });
 
     // This used to fail because FOR UPDATE required privileges on the audit table.
     await expect(service.testAll()).resolves.toEqual({ queued: 2, missing: 1 });

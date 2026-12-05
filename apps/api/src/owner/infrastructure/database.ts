@@ -23,6 +23,8 @@ import { GibReview1792700000000 } from './gib-review-migration.js';
 import { TelegramReports1792800000000 } from './telegram-migration.js';
 import { TelegramMessages1792900000000 } from './telegram-message-migration.js';
 
+import { TelegramSchedule1793000000000 } from './telegram-schedule-migration.js';
+
 export function createOwnerDataSource(url: string) {
   const database = createDataSource(url);
   database.setOptions({
@@ -47,6 +49,7 @@ export function createOwnerDataSource(url: string) {
       GibReview1792700000000,
       TelegramReports1792800000000,
       TelegramMessages1792900000000,
+      TelegramSchedule1793000000000,
     ],
     extra: { max: 10, connectionTimeoutMillis: 5000, statement_timeout: 5000 },
   });

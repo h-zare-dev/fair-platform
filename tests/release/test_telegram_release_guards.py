@@ -35,6 +35,13 @@ MESSAGE_TRANSITION = {
     'apps/api/src/owner/release-check.ts': '611e62078356894b4c2e46e658d7b3181be45019',
 }
 
+SCHEDULE_TRANSITION = {
+    PREFIX + 'database.ts': 'ca3239c6fe2c7f7ffdbb4706db49251ef8b4b784',
+    PREFIX + 'telegram-schedule-migration.ts': 'cf30174d9da687d069b88527c812c26b0393c3ba',
+    'apps/api/src/owner/cli.ts': '2eae54dea001c6083069219ce014f171786222a4',
+    'apps/api/src/owner/release-check.ts': 'be0ab81ac69f5528f226ad5db1f5b261afcbd108',
+}
+
 
 class TelegramReleaseGuards(unittest.TestCase):
     def setUp(self):
@@ -86,6 +93,7 @@ class TelegramReleaseGuards(unittest.TestCase):
             PREFIX + 'telegram-migration.ts': TELEGRAM_SCHEMA,
             **RUNTIME_GUARDS,
             **MESSAGE_TRANSITION,
+            **SCHEDULE_TRANSITION,
         }.items():
             with self.subTest(path=path):
                 blob = (ROOT / path).read_bytes()
@@ -103,6 +111,17 @@ class TelegramReleaseGuards(unittest.TestCase):
                 self.check(before=self.after, after={**after, path: '0' * 40})
         with self.assertRaisesRegex(ValueError, 'SCHEMA_OR_POSTGRES_CHANGED'):
             self.check(before=self.after, after={**after, PREFIX + 'shadow-migration.ts': '0' * 40})
+
+    def test_schedule_migration_is_exact_and_requires_the_messages_schema(self):
+        before = {**self.after, **MESSAGE_TRANSITION}
+        after = {**before, **SCHEDULE_TRANSITION}
+        self.assertEqual(self.check(before=before, after=after), 'telegram-schedule')
+        self.assertEqual(self.check(before=after, after=after), 'none')
+        with self.assertRaisesRegex(ValueError, 'SCHEMA_OR_POSTGRES_CHANGED'):
+            self.check(before=self.after, after=after)
+        for path in SCHEDULE_TRANSITION:
+            with self.subTest(path=path), self.assertRaisesRegex(ValueError, 'SCHEMA_OR_POSTGRES_CHANGED'):
+                self.check(before=before, after={**after, path: '0' * 40})
 
     def test_message_migration_only_extends_outbox_constraints(self):
         code = (ROOT / 'apps/api/src/owner/infrastructure/telegram-message-migration.ts').read_text()

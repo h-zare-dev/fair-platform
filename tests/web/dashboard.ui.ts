@@ -603,6 +603,12 @@ test('Owner composes and confirms a custom announcement with automation OFF', as
   await page.getByRole('button', { name: 'ورود به داشبورد ←' }).click();
   await expect(page).toHaveURL(/\/dashboard$/);
   let queued = false;
+  let schedule = {
+    periods: { day: true, week: true, month: true },
+    closeTime: '00:10',
+    sendTime: '00:50',
+    syncTime: '23:50',
+  };
   await page.route('**/telegram/status', (route) =>
     route.fulfill({
       json: {
@@ -615,8 +621,7 @@ test('Owner composes and confirms a custom announcement with automation OFF', as
         recipients: 1,
         lastSync: null,
         lastSyncError: null,
-        sendTime: '00:50',
-        syncTime: '23:50',
+        ...schedule,
         lastTestDelivery: {},
         lastBroadcastDelivery: queued ? { PENDING: 1 } : {},
       },
@@ -636,6 +641,10 @@ test('Owner composes and confirms a custom announcement with automation OFF', as
       ],
     }),
   );
+  await page.route('**/telegram/settings', (route) => {
+    schedule = route.request().postDataJSON() as typeof schedule;
+    return route.fulfill({ json: {} });
+  });
   await page.route('**/telegram/broadcast/preview', (route) =>
     route.fulfill({
       json: { recipients: 1, missing: 0, confirmationToken: 'a'.repeat(64) },
@@ -646,6 +655,22 @@ test('Owner composes and confirms a custom announcement with automation OFF', as
     return route.fulfill({ json: { queued: 1, missing: 0 } });
   });
   await page.goto('/settings/telegram');
+  await page.getByLabel('ارسال ماهانه', { exact: true }).uncheck();
+  await page.getByLabel('ساعت ارسال گزارش').fill('00:20');
+  const save = page.waitForRequest('**/telegram/settings');
+  await page.getByRole('button', { name: 'ذخیرهٔ زمان‌بندی' }).click();
+  expect((await save).postDataJSON()).toEqual({
+    enabled: false,
+    copyToManagement: true,
+    periods: { day: true, week: true, month: false },
+    closeTime: '00:10',
+    sendTime: '00:20',
+    syncTime: '23:50',
+  });
+  await expect(page.getByText('زمان‌بندی ذخیره شد.')).toBeVisible();
+  await expect(
+    page.getByLabel('ارسال ماهانه', { exact: true }),
+  ).not.toBeChecked();
   await page.getByRole('button', { name: 'ارسال پیام به همه مدیران' }).click();
   const confirm = page.getByRole('button', { name: 'تأیید و ارسال پیام' });
   await expect(confirm).toBeDisabled();

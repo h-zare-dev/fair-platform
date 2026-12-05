@@ -185,6 +185,7 @@ async function main() {
       config.FAIR_TELEGRAM_SEND_INTERVAL_MS,
       config.FAIR_TELEGRAM_GROUP_INTERVAL_MS,
       config.FAIR_SYSTEM_NAME,
+      config.FAIR_SHADOW_CLOSE_TIME,
     );
     const replayAudit = replayShadow
       ? new PostgresReplayShadowAudit(
@@ -256,8 +257,9 @@ async function main() {
     const nightlyLoop = setInterval(() => {
       if (!nightly || nightlyBusy) return;
       nightlyBusy = true;
-      void nightly
-        .run()
+      void telegram
+        .accountingCloseTime()
+        .then((closeTime) => nightly.run(new Date(), closeTime))
         .catch(() => console.error('SHADOW_NIGHTLY_FAILED'))
         .finally(() => {
           nightlyBusy = false;

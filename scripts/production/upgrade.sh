@@ -129,6 +129,10 @@ elif [[ "$migration" == telegram-reports ]]; then
   read -r -p 'Apply the reviewed additive Telegram-only migration (never alter existing SHADOW accounting)? [y/N]: ' schema_approval
   [[ "$schema_approval" == [yY] || "$schema_approval" == [yY][eE][sS] ]] || die 'Telegram migration declined.'
   "${new_compose[@]}" run --rm --no-deps -T migrate node dist/owner/cli.js migrate-telegram-reports || die 'Telegram migration failed; operator reconciliation required.'
+elif [[ "$migration" == telegram-schedule ]]; then
+  read -r -p 'Apply the reviewed Telegram schedule migration (adds one settings column)? [y/N]: ' schema_approval
+  [[ "$schema_approval" == [yY] || "$schema_approval" == [yY][eE][sS] ]] || die 'Telegram schedule migration declined.'
+  "${new_compose[@]}" run --rm --no-deps -T migrate node dist/owner/cli.js migrate-telegram-schedule || die 'Telegram schedule migration failed.'
 elif [[ "$migration" == telegram-messages ]]; then
   read -r -p 'Apply reviewed Telegram outbox-only migration (preserves all billing and delivery rows)? [y/N]: ' schema_approval
   [[ "$schema_approval" == [yY] || "$schema_approval" == [yY][eE][sS] ]] || die 'Telegram message migration declined.'

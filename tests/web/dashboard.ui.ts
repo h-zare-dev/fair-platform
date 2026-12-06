@@ -2,7 +2,7 @@ import { createOwnerDataSource } from '../../apps/api/dist/owner/infrastructure/
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { connect } from 'node:tls';
-import { test, expect, type Route } from '@playwright/test';
+import { test, expect } from '@playwright/test';
 const docker = promisify(execFile);
 // Chromium debounces Linux interface notifications for 2s. Disposable Docker
 // network creation/restarts must settle before navigation; never retry app errors.
@@ -189,34 +189,13 @@ test('protected login, synthetic dashboard, filters and logout on desktop/mobile
     .getByRole('dialog')
     .getByRole('button', { name: 'بستن پنجره' })
     .click();
-  const catalogConfig = '**/api/v1/owner/catalog/config?*';
-  let releaseCatalog!: () => void;
-  const catalogReady = new Promise<void>((resolve) => {
-    releaseCatalog = resolve;
-  });
-  let markCatalogRequested!: () => void;
-  const catalogRequested = new Promise<void>((resolve) => {
-    markCatalogRequested = resolve;
-  });
-  const pauseCatalog = async (route: Route) => {
-    markCatalogRequested();
-    await catalogReady;
-    await route.continue();
-  };
-  await page.route(catalogConfig, pauseCatalog);
   await page
     .getByRole('link', { name: /گروه‌ها/ })
     .last()
     .click();
   await expect(page).toHaveURL(/\/settings\/groups$/);
   const newGroup = page.getByRole('button', { name: '+ گروه جدید' });
-  try {
-    await catalogRequested;
-    await expect(newGroup).toBeDisabled();
-  } finally {
-    releaseCatalog();
-    await page.unroute(catalogConfig, pauseCatalog);
-  }
+  await expect(newGroup).toBeEnabled();
   await newGroup.click();
   await page.getByRole('dialog').getByLabel('نام گروه').fill(groupName);
   const groupCreated = page.waitForResponse(

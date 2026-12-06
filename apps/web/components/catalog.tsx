@@ -479,6 +479,7 @@ export function CatalogManagement({
           </p>
         </div>
         <button
+          disabled={loading}
           onClick={() =>
             open({
               kind: section === 'packages' ? 'create-package' : 'create-group',

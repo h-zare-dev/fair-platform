@@ -2,7 +2,7 @@ import { createOwnerDataSource } from '../../apps/api/dist/owner/infrastructure/
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { connect } from 'node:tls';
-import { test, expect } from '@playwright/test';
+import { test, expect, type Route } from '@playwright/test';
 const docker = promisify(execFile);
 // Chromium debounces Linux interface notifications for 2s. Disposable Docker
 // network creation/restarts must settle before navigation; never retry app errors.
@@ -189,17 +189,47 @@ test('protected login, synthetic dashboard, filters and logout on desktop/mobile
     .getByRole('dialog')
     .getByRole('button', { name: 'بستن پنجره' })
     .click();
+  const catalogConfig = '**/api/v1/owner/catalog/config?*';
+  let releaseCatalog!: () => void;
+  const catalogReady = new Promise<void>((resolve) => {
+    releaseCatalog = resolve;
+  });
+  let markCatalogRequested!: () => void;
+  const catalogRequested = new Promise<void>((resolve) => {
+    markCatalogRequested = resolve;
+  });
+  const pauseCatalog = async (route: Route) => {
+    markCatalogRequested();
+    await catalogReady;
+    await route.continue();
+  };
+  await page.route(catalogConfig, pauseCatalog);
   await page
     .getByRole('link', { name: /گروه‌ها/ })
     .last()
     .click();
   await expect(page).toHaveURL(/\/settings\/groups$/);
-  await page.getByRole('button', { name: '+ گروه جدید' }).click();
+  const newGroup = page.getByRole('button', { name: '+ گروه جدید' });
+  try {
+    await catalogRequested;
+    await expect(newGroup).toBeDisabled();
+  } finally {
+    releaseCatalog();
+    await page.unroute(catalogConfig, pauseCatalog);
+  }
+  await newGroup.click();
   await page.getByRole('dialog').getByLabel('نام گروه').fill(groupName);
+  const groupCreated = page.waitForResponse(
+    (r) =>
+      new URL(r.url()).pathname === '/api/v1/owner/catalog/groups' &&
+      r.request().method() === 'POST',
+  );
   await page
     .getByRole('dialog')
     .getByRole('button', { name: 'ایجاد گروه' })
     .click();
+  expect((await groupCreated).status()).toBe(201);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(page.getByRole('heading', { name: groupName })).toBeVisible();
   await page.route('**/api/v1/owner/directory/admins?*', (route) => {
     const params = new URL(route.request().url()).searchParams;
@@ -406,7 +436,9 @@ test('wrong password and failed operations show safe errors, never zero substitu
   await page.goto('/login');
   await page.getByLabel('گذرواژهٔ مدیر اصلی').fill('synthetic-wrong');
   await page.getByRole('button', { name: 'ورود به داشبورد ←' }).click();
-  await expect(page.getByRole('alert')).toContainText('ورود انجام نشد');
+  await expect(
+    page.getByRole('alert').filter({ hasText: 'ورود انجام نشد' }),
+  ).toBeVisible();
   await page
     .getByLabel('گذرواژهٔ مدیر اصلی')
     .fill('synthetic-browser-test-password');

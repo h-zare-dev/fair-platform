@@ -288,11 +288,24 @@ export class TelegramReporting {
 
   async recipients() {
     const list = await this.db.query<
-      (Recipient & { synced_at: Date | null })[]
+      (Recipient & {
+        synced_at: Date | null;
+        message_status: string | null;
+        message_error: string | null;
+      })[]
     >(
-      `SELECT billing_admin_id::text,username,synced_chat_id::text,manual_chat_id::text,
-        disabled,synced_at FROM fair_telegram_recipients
-       WHERE source_instance_id='primary' ORDER BY username,billing_admin_id LIMIT 501`,
+      `WITH latest AS (
+         SELECT DISTINCT ON (detail->>'adminId')
+           detail->>'adminId' AS admin_id, (detail->>'deliveryId')::bigint AS delivery_id
+         FROM fair_telegram_owner_actions WHERE action='ADMIN_MESSAGE'
+         ORDER BY detail->>'adminId',id DESC
+       )
+       SELECT r.billing_admin_id::text,r.username,r.synced_chat_id::text,r.manual_chat_id::text,
+         r.disabled,r.synced_at,d.status AS message_status,d.last_error AS message_error
+       FROM fair_telegram_recipients r
+       LEFT JOIN latest ON latest.admin_id=r.billing_admin_id::text
+       LEFT JOIN fair_telegram_deliveries d ON d.id=latest.delivery_id
+       WHERE r.source_instance_id='primary' ORDER BY r.username,r.billing_admin_id LIMIT 501`,
     );
     return list.map((row) => ({
       adminId: row.billing_admin_id,
@@ -303,6 +316,8 @@ export class TelegramReporting {
         row.manual_chat_id || row.synced_chat_id || this.logChatId,
       disabled: row.disabled,
       syncedAt: row.synced_at,
+      messageStatus: row.message_status,
+      messageError: row.message_error,
     }));
   }
 
@@ -456,7 +471,7 @@ export class TelegramReporting {
       .digest('hex');
   }
 
-  private validateBroadcast(message: string) {
+  private validateMessage(message: string) {
     if (!this.bot.configured)
       throw new TelegramReportBlocked('BOT_NOT_CONFIGURED');
     if (!message.trim() || message.length > 3900 || message.includes('\0'))
@@ -464,7 +479,7 @@ export class TelegramReporting {
   }
 
   async broadcastPreview(message: string) {
-    this.validateBroadcast(message);
+    this.validateMessage(message);
     const { targets, missing } = await this.broadcastTargets();
     return {
       recipients: targets.length,
@@ -475,7 +490,7 @@ export class TelegramReporting {
 
   /** Owner-confirmed plain-text announcement; independent of automatic billing. */
   async broadcast(message: string, confirmationToken: string) {
-    this.validateBroadcast(message);
+    this.validateMessage(message);
     return this.db.transaction(async (tx) => {
       await tx.query(
         "SELECT pg_advisory_xact_lock(hashtextextended('fair-telegram-test-all',0))",
@@ -520,6 +535,45 @@ export class TelegramReporting {
   }
 
   /** One explicitly selected private destination. No management fallback or copies. */
+  async messageOne(adminId: string, expectedChatId: string, message: string) {
+    this.validateMessage(message);
+    return this.db.transaction(async (tx) => {
+      await tx.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [
+        `fair-telegram-message-one-${expectedChatId}`,
+      ]);
+      const [recipient] = await tx.query<Recipient[]>(
+        `SELECT billing_admin_id::text,username,synced_chat_id::text,manual_chat_id::text,disabled
+         FROM fair_telegram_recipients WHERE source_instance_id='primary' AND billing_admin_id=$1::bigint
+         FOR SHARE`,
+        [adminId],
+      );
+      if (!recipient || recipient.disabled)
+        throw new TelegramReportBlocked('ADMIN_NOT_AVAILABLE');
+      const chatId = recipient.manual_chat_id || recipient.synced_chat_id;
+      if (!chatId) throw new TelegramReportBlocked('NO_DELIVERY_DESTINATION');
+      if (chatId !== expectedChatId)
+        throw new TelegramReportBlocked('RECIPIENT_PREVIEW_CHANGED');
+      const [recent] = await tx.query<{ id: string }[]>(
+        `SELECT id::text FROM fair_telegram_deliveries
+         WHERE kind='MESSAGE' AND chat_id=$1::bigint
+           AND created_at>now()-interval '30 seconds' LIMIT 1`,
+        [chatId],
+      );
+      if (recent) throw new TelegramReportBlocked('ADMIN_MESSAGE_RATE_LIMITED');
+      const [delivery] = await tx.query<{ id: string }[]>(
+        `INSERT INTO fair_telegram_deliveries(kind,target_role,chat_id,body,requested_by)
+         VALUES('MESSAGE','ADMIN',$1::bigint,$2,'MANUAL') RETURNING id::text`,
+        [chatId, message],
+      );
+      if (!delivery) throw new Error('TELEGRAM_MESSAGE_NOT_QUEUED');
+      await tx.query(
+        'INSERT INTO fair_telegram_owner_actions(action,detail) VALUES($1,$2::jsonb)',
+        ['ADMIN_MESSAGE', JSON.stringify({ adminId, deliveryId: delivery.id })],
+      );
+      return { queued: 1 };
+    });
+  }
+
   async testOne(adminId: string) {
     if (!this.bot.configured)
       throw new TelegramReportBlocked('BOT_NOT_CONFIGURED');

@@ -1,4 +1,5 @@
 'use client';
+import { ToastFeedback } from './feedback-toast';
 
 import { useState, type FormEvent } from 'react';
 
@@ -98,9 +99,7 @@ export function ChangePassword() {
           required
           disabled={busy}
         />
-        <p className="error" role="alert">
-          {error}
-        </p>
+        <ToastFeedback text={error} tone="error" />
         <button type="submit" disabled={busy}>
           {busy ? 'در حال تغییر…' : 'تغییر رمز عبور'}
         </button>

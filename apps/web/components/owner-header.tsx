@@ -1,4 +1,5 @@
 'use client';
+import { ToastFeedback } from './feedback-toast';
 
 import { useState } from 'react';
 import { ThemeToggle } from './theme-toggle';
@@ -58,11 +59,7 @@ export function OwnerHeader({
           </button>
         </div>
       </header>
-      {error && (
-        <p className="error-banner owner-header-error" role="alert">
-          {error}
-        </p>
-      )}
+      <ToastFeedback text={error} tone="error" />
     </>
   );
 }

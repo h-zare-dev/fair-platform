@@ -1,5 +1,6 @@
 'use client';
 import { useState } from 'react';
+import { useToast } from './feedback-toast';
 
 const EXPECTED_SHA =
   'fa845d0a2276e65ff7ca4c77fc253c289309541ed3367d752ab3ee4af190e242';
@@ -69,6 +70,7 @@ export function ReplayImport() {
   const [done, setDone] = useState(0);
   const [total, setTotal] = useState(0);
   const [message, setMessage] = useState('');
+  const notify = useToast();
   async function upload(file: File) {
     if (running) return;
     setRunning(true);
@@ -121,12 +123,14 @@ export function ReplayImport() {
         }
       }
       await Promise.all(Array.from({ length: 3 }, () => worker()));
-      setMessage(
+      notify(
         'ورود همهٔ ۱۵٬۹۱۴ دسته انجام شد. پردازش در پس‌زمینه ادامه دارد. از فیلتر «آرشیو واقعی ۳۰روزه» استفاده کنید.',
+        'success',
       );
     } catch (error) {
-      setMessage(
+      notify(
         error instanceof Error ? error.message : 'ورود آرشیو متوقف شد.',
+        'error',
       );
     } finally {
       setRunning(false);
@@ -156,7 +160,7 @@ export function ReplayImport() {
       {total > 0 && (
         <progress value={done} max={total} aria-label="پیشرفت بارگذاری" />
       )}
-      {message && (
+      {running && message && (
         <p role="status" className="muted">
           {message}
           {running && total > 0 ? ` (${done} از ${total})` : ''}

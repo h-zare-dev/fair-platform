@@ -1,4 +1,5 @@
 'use client';
+import { ToastFeedback } from './feedback-toast';
 import { useEffect, useState } from 'react';
 
 export function WebhookSettings() {
@@ -66,7 +67,7 @@ export function WebhookSettings() {
         </button>
         <button onClick={() => void copy(true)}>کپی رمز وب‌هوک</button>
       </div>
-      {status && <p role="status">{status}</p>}
+      <ToastFeedback text={status} />
       <a href="/dashboard">مشاهدهٔ رویدادهای وب‌هوک در داشبورد</a>
     </section>
   );

@@ -1,5 +1,7 @@
 'use client';
+import { useToast } from './feedback-toast';
 import { useEffect, useState } from 'react';
+import { telegramDeliveryLabels as statusLabels } from '../lib/telegram-delivery-labels';
 
 type Period = 'day' | 'week' | 'month';
 type Delivery = {
@@ -17,13 +19,6 @@ type BulkPreview = {
 };
 
 const root = '/api/v1/owner/telegram/reports/';
-const statusLabels: Record<string, string> = {
-  PENDING: 'در صف',
-  SENDING: 'در حال ارسال',
-  RETRY: 'در انتظار تلاش مجدد',
-  SENT: 'ارسال شد',
-  FAILED: 'ناموفق',
-};
 const errors: Record<string, string> = {
   BOT_NOT_CONFIGURED: 'توکن ربات تنظیم نشده است.',
   TELEGRAM_UNAVAILABLE: 'سرویس تلگرام در دسترس نیست.',
@@ -107,7 +102,7 @@ export function TelegramReportRowAction({
   const valid = /^\d{4}-\d{2}-\d{2}$/.test(date);
   const [history, setHistory] = useState<Delivery[]>([]);
   const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState('');
+  const notify = useToast();
   const [historyError, setHistoryError] = useState(false);
   const [refresh, setRefresh] = useState(0);
   const active = history.some((row) =>
@@ -155,7 +150,6 @@ export function TelegramReportRowAction({
     )
       return;
     setBusy(true);
-    setNotice('');
     try {
       const result = await request<{ deliveries: { status: string }[] }>(
         'queue',
@@ -168,10 +162,13 @@ export function TelegramReportRowAction({
         },
       );
       const status = result.deliveries[0]?.status;
-      setNotice(status ? (statusLabels[status] ?? status) : 'درخواست ثبت شد.');
+      notify(
+        status ? (statusLabels[status] ?? status) : 'درخواست ثبت شد.',
+        status === 'FAILED' ? 'error' : 'success',
+      );
       setRefresh((value) => value + 1);
     } catch (error) {
-      setNotice(error instanceof Error ? error.message : 'خطای ارسال');
+      notify(error instanceof Error ? error.message : 'خطای ارسال', 'error');
     } finally {
       setBusy(false);
     }
@@ -180,11 +177,10 @@ export function TelegramReportRowAction({
   async function sendAll() {
     if (disabled || adminId || busy || !valid || partial) return;
     setBusy(true);
-    setNotice('');
     try {
       const preview = await request<BulkPreview>('preview?' + params);
       if (!preview.ready) {
-        setNotice('هیچ گزارشی آماده نیست.');
+        notify('هیچ گزارشی آماده نیست.');
         return;
       }
       if (
@@ -197,11 +193,15 @@ export function TelegramReportRowAction({
         'queue-all',
         { period, date, confirmationToken: preview.confirmationToken },
       );
-      setNotice(
+      notify(
         `${result.queued} گزارش پردازش شد؛ ${result.held} گزارش متوقف ماند.`,
+        'success',
       );
     } catch (error) {
-      setNotice(error instanceof Error ? error.message : 'خطای ارسال گروهی');
+      notify(
+        error instanceof Error ? error.message : 'خطای ارسال گروهی',
+        'error',
+      );
     } finally {
       setBusy(false);
     }
@@ -216,63 +216,88 @@ export function TelegramReportRowAction({
   const held = !!adminId && pending > 0;
   const unavailable = disabled || !valid || partial || held;
   return (
-    <div>
-      {adminId ? (
-        <button
-          type="button"
-          className="secondary"
-          disabled={busy || unavailable || primaryActive}
-          onClick={() => void send('ADMIN', resend)}
-        >
-          {resend ? 'ارسال مجدد تلگرام' : 'ارسال گزارش به تلگرام'}
-        </button>
-      ) : (
-        <button
-          type="button"
-          className="secondary"
-          disabled={busy || unavailable}
-          onClick={() => void sendAll()}
-        >
-          ارسال گزارش همه مدیران
-        </button>
-      )}
-      {partial && <p className="muted">ابتدا کل دوره را انتخاب کنید.</p>}
-      {held && <p className="muted">در انتظار رفع ابهام</p>}
-      {primary && (
-        <p className="muted">
-          {statusLabels[primary.status ?? ''] ?? primary.status}
-          {primary.error ? ` · ${errorText(primary.error)}` : ''}
-          {primary.messageId ? ` · #${primary.messageId}` : ''}
-        </p>
-      )}
-      {log && (
-        <p className="muted">
-          گروه مدیریت: {statusLabels[log.status ?? ''] ?? log.status}
-          {log.error ? ` · ${errorText(log.error)}` : ''}
-          {(log.status === 'FAILED' || log.status === 'SENT') && (
-            <button
-              type="button"
-              className="secondary"
-              disabled={busy || unavailable}
-              onClick={() => void send('LOG', true)}
-            >
-              ارسال مجدد به گروه
-            </button>
-          )}
-        </p>
-      )}
-      {historyError && (
-        <p role="alert">
-          دریافت وضعیت ارسال ناموفق بود.{' '}
+    <>
+      <td className="telegram-action-cell">
+        {!adminId ? (
           <button
             type="button"
-            onClick={() => setRefresh((value) => value + 1)}
+            className="secondary"
+            disabled={busy || unavailable}
+            onClick={() => void sendAll()}
           >
-            تلاش دوباره
+            ارسال گزارش همه مدیران
           </button>
-        </p>
-      )}
-      {notice && <p role="status">{notice}</p>}
-    </div>
+        ) : log?.status === 'FAILED' || log?.status === 'SENT' ? (
+          <details className="telegram-action-menu">
+            <summary>{resend ? 'ارسال مجدد' : 'ارسال'}</summary>
+            <div className="telegram-action-options">
+              <button
+                type="button"
+                className="secondary"
+                disabled={busy || unavailable || primaryActive}
+                onClick={(event) => {
+                  event.currentTarget
+                    .closest('details')
+                    ?.removeAttribute('open');
+                  void send('ADMIN', resend);
+                }}
+              >
+                {resend ? 'ارسال مجدد به مدیر' : 'ارسال به مدیر'}
+              </button>
+              <button
+                type="button"
+                className="secondary"
+                disabled={busy || unavailable}
+                onClick={(event) => {
+                  event.currentTarget
+                    .closest('details')
+                    ?.removeAttribute('open');
+                  void send('LOG', true);
+                }}
+              >
+                ارسال مجدد به گروه مدیریت
+              </button>
+            </div>
+          </details>
+        ) : (
+          <button
+            type="button"
+            className="secondary"
+            disabled={busy || unavailable || primaryActive}
+            aria-label={resend ? 'ارسال مجدد به مدیر' : 'ارسال به مدیر'}
+            onClick={() => void send('ADMIN', resend)}
+          >
+            {resend ? 'ارسال مجدد' : 'ارسال'}
+          </button>
+        )}
+      </td>
+      <td className="telegram-row-status">
+        {partial && <span>ابتدا کل دوره را انتخاب کنید.</span>}
+        {held && <span>در انتظار رفع ابهام</span>}
+        {!partial && !held && !historyError && !primary && !log && '—'}
+        {([primary, log] as const).map(
+          (delivery) =>
+            delivery && (
+              <div key={delivery.role}>
+                {delivery.role === 'LOG' ? 'گروه مدیریت · ' : 'مدیر · '}
+                {statusLabels[delivery.status ?? ''] ?? delivery.status}
+                {delivery.error ? ` · ${errorText(delivery.error)}` : ''}
+                {delivery.messageId ? ` · #${delivery.messageId}` : ''}
+              </div>
+            ),
+        )}
+        {historyError && (
+          <p role="alert">
+            دریافت وضعیت ارسال ناموفق بود.{' '}
+            <button
+              type="button"
+              onClick={() => setRefresh((value) => value + 1)}
+            >
+              تلاش دوباره
+            </button>
+          </p>
+        )}
+      </td>
+    </>
   );
 }

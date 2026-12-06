@@ -129,6 +129,40 @@ it('upgrades the outbox and broadcasts exact text under production-like runtime 
     expect(send).toHaveBeenCalledWith('-100123450001', message, 'plain');
     expect(await service.dispatchOne(new Date(Date.now() + 5000))).toBe(true);
     expect(send).toHaveBeenCalledWith('170005', message, 'plain');
+    const direct = 'پیام اختصاصی <متن>';
+    await expect(
+      service.messageOne('17', '170002', direct),
+    ).rejects.toMatchObject({
+      code: 'RECIPIENT_PREVIEW_CHANGED',
+    });
+    await expect(
+      service.messageOne('20', '-100999990001', direct),
+    ).rejects.toMatchObject({
+      code: 'NO_DELIVERY_DESTINATION',
+    });
+    await expect(
+      service.messageOne('21', '170004', direct),
+    ).rejects.toMatchObject({
+      code: 'ADMIN_NOT_AVAILABLE',
+    });
+    await service.override('17', '-100123450017');
+    send.mockClear();
+    await expect(
+      service.messageOne('17', '-100123450017', direct),
+    ).resolves.toEqual({ queued: 1 });
+    expect(
+      (await service.recipients()).find(
+        (recipient) => recipient.adminId === '17',
+      )?.messageStatus,
+    ).toBe('PENDING');
+    expect(await service.dispatchOne(new Date(Date.now() + 10000))).toBe(true);
+    expect(send.mock.calls).toEqual([['-100123450017', direct, 'plain']]);
+    expect(
+      (await service.recipients()).find(
+        (recipient) => recipient.adminId === '17',
+      )?.messageStatus,
+    ).toBe('SENT');
+
     const finalStatus = await service.status();
     expect(finalStatus.lastBroadcastDelivery).toEqual({ SENT: 2 });
     expect((await service.status()).enabled).toBe(false);

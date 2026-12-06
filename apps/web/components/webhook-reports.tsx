@@ -237,7 +237,12 @@ export function WebhookReports() {
                     <th>حجم تأییدشده</th>
                     <th>مبلغ (تومان)</th>
                     <th>ابهام باز</th>
-                    {period && <th>ارسال تلگرام</th>}
+                    {period && (
+                      <>
+                        <th>ارسال تلگرام</th>
+                        <th>وضعیت ارسال</th>
+                      </>
+                    )}
                   </tr>
                 </thead>
                 <tbody>
@@ -267,22 +272,20 @@ export function WebhookReports() {
                       </td>
                       <td>{formatInteger(row.pending)}</td>
                       {period && (
-                        <td>
-                          <TelegramReportRowAction
-                            key={JSON.stringify([
-                              period,
-                              row.admin ?? admin,
-                              row.day,
-                            ])}
-                            period={period}
-                            adminId={row.admin ?? admin}
-                            adminName={row.name || name || row.admin || admin}
-                            day={row.day}
-                            from={from}
-                            to={to}
-                            pending={row.pending}
-                          />
-                        </td>
+                        <TelegramReportRowAction
+                          key={JSON.stringify([
+                            period,
+                            row.admin ?? admin,
+                            row.day,
+                          ])}
+                          period={period}
+                          adminId={row.admin ?? admin}
+                          adminName={row.name || name || row.admin || admin}
+                          day={row.day}
+                          from={from}
+                          to={to}
+                          pending={row.pending}
+                        />
                       )}
                     </tr>
                   ))}
@@ -294,7 +297,7 @@ export function WebhookReports() {
                       <td>{formatGiB(page.rows[0].totalBytes)}</td>
                       <td>{formatInteger(page.rows[0].totalAmount)}</td>
                       <td />
-                      {period && <td />}
+                      {period && <td colSpan={2} />}
                     </tr>
                   </tfoot>
                 )}

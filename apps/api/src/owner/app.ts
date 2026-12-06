@@ -459,6 +459,21 @@ export async function createOwnerApi(
         (v) => telegram!.broadcast(v.message, v.confirmationToken),
       );
     }
+    @Post('telegram/message-one') async telegramMessageOne(
+      @Req() req: FastifyRequest,
+    ) {
+      return telegramWrite(
+        req,
+        z
+          .object({
+            adminId: decimal,
+            chatId: telegramChatId,
+            message: broadcastMessage,
+          })
+          .strict(),
+        (v) => telegram!.messageOne(v.adminId, v.chatId, v.message),
+      );
+    }
     @Post('telegram/test-one') async telegramTestOne(
       @Req() req: FastifyRequest,
     ) {

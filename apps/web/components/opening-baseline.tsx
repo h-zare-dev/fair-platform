@@ -169,7 +169,7 @@ export function OpeningBaseline() {
       )}
       {status?.cutoverLocked && (
         <p role="alert" className="error-banner">
-          پس از شروع حسابداری مالی، بازنشانی وضعیت اولیه مجاز نیست.
+          پس از ثبت اولین روز حسابداری، بازنشانی وضعیت اولیه قفل می‌شود.
         </p>
       )}
       {!status && !error && (

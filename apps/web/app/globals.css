@@ -1937,10 +1937,10 @@ footer {
   overflow-wrap: anywhere;
 }
 .toast-error {
-  border-color: #e88989;
+  border-color: var(--danger-line);
 }
 .toast-error .catalog-toast-progress {
-  background: #e88989;
+  background: var(--danger-ink);
 }
 .telegram-row-status {
   min-width: 9rem;
@@ -1950,7 +1950,7 @@ footer {
   padding: 1.25rem;
   color: var(--ink);
   background: var(--surface);
-  border: 1px solid var(--border);
+  border: 1px solid var(--line);
   border-radius: 16px;
 }
 .manager-message-dialog::backdrop {
@@ -1981,7 +1981,7 @@ footer {
   cursor: pointer;
   width: fit-content;
   padding: 0.5rem 0.75rem;
-  border: 1px solid var(--border);
+  border: 1px solid var(--line);
   border-radius: 9px;
 }
 .telegram-action-options {

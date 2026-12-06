@@ -1,16 +1,15 @@
 'use client';
-import { ToastFeedback } from './feedback-toast';
+import { useToast } from './feedback-toast';
 import { useEffect, useState } from 'react';
 
 export function WebhookSettings() {
   const [url, setUrl] = useState('');
-  const [status, setStatus] = useState('');
+  const notify = useToast();
   useEffect(() => {
     setUrl(new URL('/api/v1/owner/webhook/pasarguard', location.origin).href);
   }, []);
 
   async function copy(secret: boolean) {
-    setStatus('');
     try {
       let value = url;
       if (secret) {
@@ -28,10 +27,11 @@ export function WebhookSettings() {
           return;
         }
         if (!response.ok) {
-          setStatus(
+          notify(
             response.status === 503
               ? 'رمز وب‌هوک روی سرور تنظیم نشده است.'
               : 'دریافت رمز ناموفق بود.',
+            'error',
           );
           return;
         }
@@ -43,15 +43,18 @@ export function WebhookSettings() {
           typeof credential.secret !== 'string' ||
           !credential.secret
         ) {
-          setStatus('پاسخ سرور شامل رمز وب‌هوک معتبر نیست.');
+          notify('پاسخ سرور شامل رمز وب‌هوک معتبر نیست.', 'error');
           return;
         }
         value = credential.secret;
       }
       await navigator.clipboard.writeText(value);
-      setStatus(secret ? 'رمز وب‌هوک کپی شد.' : 'آدرس وب‌هوک کپی شد.');
+      notify(secret ? 'رمز وب‌هوک کپی شد.' : 'آدرس وب‌هوک کپی شد.', 'success');
     } catch {
-      setStatus('کپی انجام نشد. دسترسی مرورگر به کلیپ‌بورد را بررسی کنید.');
+      notify(
+        'کپی انجام نشد. دسترسی مرورگر به کلیپ‌بورد را بررسی کنید.',
+        'error',
+      );
     }
   }
   return (
@@ -67,7 +70,6 @@ export function WebhookSettings() {
         </button>
         <button onClick={() => void copy(true)}>کپی رمز وب‌هوک</button>
       </div>
-      <ToastFeedback text={status} />
       <a href="/dashboard">مشاهدهٔ رویدادهای وب‌هوک در داشبورد</a>
     </section>
   );

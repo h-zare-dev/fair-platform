@@ -560,7 +560,27 @@ test('Telegram send uses the clicked report row and never a separate date form',
     });
   });
   await page.route('**/telegram/reports/history?**', (route) =>
-    route.fulfill({ json: [] }),
+    route.fulfill({
+      json:
+        new URL(route.request().url()).searchParams.get('date') === '1405-09-10'
+          ? [
+              {
+                adminId: '12',
+                role: 'ADMIN',
+                status: 'SENT',
+                messageId: '17',
+                error: null,
+              },
+              {
+                adminId: '12',
+                role: 'LOG',
+                status: 'SENT',
+                messageId: '18',
+                error: null,
+              },
+            ]
+          : [],
+    }),
   );
   await page.route('**/telegram/reports/queue', (route) =>
     route.fulfill({
@@ -588,6 +608,21 @@ test('Telegram send uses the clicked report row and never a separate date form',
     date: '1405-09-09',
     scope: 'admin',
     resend: false,
+  });
+  const sent = page.getByRole('row').filter({ hasText: '1405-09-10' });
+  await expect(sent.locator('.telegram-row-status')).toContainText(
+    'گروه مدیریت',
+  );
+  await sent.locator('summary').click();
+  page.once('dialog', (dialog) => void dialog.accept());
+  const resend = page.waitForRequest('**/telegram/reports/queue');
+  await sent.getByRole('button', { name: 'ارسال مجدد به گروه مدیریت' }).click();
+  expect((await resend).postDataJSON()).toEqual({
+    adminId: '12',
+    period: 'day',
+    date: '1405-09-10',
+    scope: 'log',
+    resend: true,
   });
 });
 

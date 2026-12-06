@@ -1,5 +1,5 @@
 'use client';
-import { ToastFeedback } from './feedback-toast';
+import { ToastFeedback, useToast } from './feedback-toast';
 import { useEffect, useState } from 'react';
 import { ReportAdminFilter } from './report-admin-filter';
 import { ReportDateRangePicker } from './report-date-range-picker';
@@ -92,6 +92,7 @@ export function AccountingAmbiguities({
   const [saving, setSaving] = useState(false);
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState('');
+  const notify = useToast();
   useEffect(() => {
     let active = true;
     setBusy(true);
@@ -172,6 +173,7 @@ export function AccountingAmbiguities({
         },
       );
       if (!response.ok) throw new Error();
+      notify('تصمیم رفع ابهام ثبت شد.', 'success');
       setRevision((v) => v + 1);
     } catch {
       setError(

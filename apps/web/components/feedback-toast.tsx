@@ -9,8 +9,15 @@ import {
   type ReactNode,
 } from 'react';
 
+import { createPortal } from 'react-dom';
+
 type Tone = 'success' | 'error' | 'info';
-type Notice = { id: number; text: string; tone: Tone };
+type Notice = {
+  id: number;
+  text: string;
+  tone: Tone;
+  modal: HTMLDialogElement | null;
+};
 const duration = 6500;
 const ToastContext = createContext<(text: string, tone?: Tone) => void>(
   () => undefined,
@@ -52,26 +59,26 @@ function ToastCard({ notice, close }: { notice: Notice; close: () => void }) {
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [notice, setNotice] = useState<Notice | null>(null);
   const nextId = useRef(0);
-  const viewport = useRef<HTMLDivElement>(null);
   const notify = useCallback((text: string, tone: Tone = 'info') => {
-    if (text) setNotice({ id: ++nextId.current, text, tone });
+    if (text) {
+      setNotice({
+        id: ++nextId.current,
+        text,
+        tone,
+        modal: document.querySelector<HTMLDialogElement>('dialog[open]'),
+      });
+    }
   }, []);
   const close = useCallback(() => setNotice(null), []);
-  useEffect(() => {
-    const element = viewport.current;
-    if (notice && element?.showPopover) {
-      if (element.matches(':popover-open')) element.hidePopover();
-      element.showPopover();
-    } else if (element?.hidePopover) {
-      element.hidePopover();
-    }
-  }, [notice]);
+  const toast = notice && (
+    <div className="toast-viewport">
+      <ToastCard key={notice.id} notice={notice} close={close} />
+    </div>
+  );
   return (
     <ToastContext.Provider value={notify}>
       {children}
-      <div className="toast-viewport" ref={viewport} popover="manual">
-        {notice && <ToastCard key={notice.id} notice={notice} close={close} />}
-      </div>
+      {toast && (notice?.modal ? createPortal(toast, notice.modal) : toast)}
     </ToastContext.Provider>
   );
 }

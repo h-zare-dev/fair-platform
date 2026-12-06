@@ -1,4 +1,5 @@
 'use client';
+import { ToastFeedback } from './feedback-toast';
 import { useEffect, useState, type FormEvent } from 'react';
 export function Login() {
   const [ready, setReady] = useState(false);
@@ -70,9 +71,7 @@ export function Login() {
             : 'ورود به داشبورد ←'}
       </button>
       <p hidden={ready}>برای ورود امن باید جاوااسکریپت فعال باشد.</p>
-      <p role="alert" className="error">
-        {error}
-      </p>
+      <ToastFeedback text={error} tone="error" />
     </form>
   );
 }

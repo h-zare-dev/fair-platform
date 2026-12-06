@@ -1,4 +1,5 @@
 'use client';
+import { ToastFeedback } from './feedback-toast';
 
 import { useState } from 'react';
 import { formatGiB, formatInteger } from '../lib/traffic';
@@ -105,11 +106,7 @@ export function ReplayUpdateResetPreview() {
       >
         {busy ? 'در حال بررسی رویدادها…' : 'اجرای بررسی ترکیبی Update و Reset'}
       </button>
-      {error && (
-        <p className="error-banner" role="alert">
-          {error}
-        </p>
-      )}
+      <ToastFeedback text={error} tone="error" />
       {result && (
         <div role="status" className="catalog-source-panel">
           <p>

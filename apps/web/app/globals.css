@@ -857,8 +857,18 @@ tbody tr:hover {
   margin: 12px 0 0;
   line-height: 2;
 }
-.catalog-toast {
+.toast-viewport {
   position: fixed;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  overflow: visible;
+  inset: 20px 20px auto auto;
+  width: min(400px, calc(100vw - 40px));
+  z-index: 200;
+}
+.catalog-toast {
   inset: 20px 20px auto auto;
   z-index: 200;
   width: min(400px, calc(100vw - 40px));
@@ -910,7 +920,7 @@ button.catalog-toast-close {
   height: 4px;
   background: var(--accent);
   transform-origin: right;
-  animation: catalog-toast-countdown 20s linear both;
+  animation: catalog-toast-countdown 6500ms linear both;
 }
 @keyframes catalog-toast-enter {
   from {
@@ -924,10 +934,10 @@ button.catalog-toast-close {
 }
 @keyframes catalog-toast-countdown {
   from {
-    transform: scaleX(1);
+    transform: scaleX(0);
   }
   to {
-    transform: scaleX(0);
+    transform: scaleX(1);
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -1920,4 +1930,70 @@ footer {
 }
 .event-pages [aria-current='page'] {
   border-color: currentColor;
+}
+
+.catalog-toast-body p {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.toast-error {
+  border-color: var(--danger-line);
+}
+.toast-error .catalog-toast-progress {
+  background: var(--danger-ink);
+}
+.telegram-row-status {
+  min-width: 9rem;
+}
+.manager-message-dialog {
+  width: min(34rem, calc(100vw - 2rem));
+  padding: 1.25rem;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+}
+.manager-message-dialog::backdrop {
+  background: rgb(0 0 0 / 55%);
+}
+.manager-message-dialog textarea {
+  display: block;
+  width: 100%;
+  margin-block: 0.5rem 1rem;
+}
+
+.manager-destination-edit {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 13rem;
+}
+.manager-destination-edit input {
+  flex: 1;
+  min-width: 0;
+}
+
+.telegram-action-cell button,
+.telegram-action-menu summary {
+  white-space: nowrap;
+}
+.telegram-action-menu summary {
+  cursor: pointer;
+  width: fit-content;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+}
+.telegram-action-options {
+  display: grid;
+  gap: 0.35rem;
+  margin-block-start: 0.35rem;
+  width: fit-content;
+}
+.telegram-row-status,
+.telegram-action-cell {
+  vertical-align: middle;
+}
+.telegram-row-status div + div {
+  margin-block-start: 0.3rem;
 }

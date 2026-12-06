@@ -1,4 +1,5 @@
 'use client';
+import { ToastFeedback } from './feedback-toast';
 
 import { useEffect, useRef, useState } from 'react';
 import { formatInteger } from '../lib/traffic';
@@ -169,7 +170,7 @@ export function OpeningBaseline() {
       )}
       {status?.cutoverLocked && (
         <p role="alert" className="error-banner">
-          پس از شروع حسابداری مالی، بازنشانی وضعیت اولیه مجاز نیست.
+          پس از ثبت اولین روز حسابداری، بازنشانی وضعیت اولیه قفل می‌شود.
         </p>
       )}
       {!status && !error && (
@@ -177,11 +178,7 @@ export function OpeningBaseline() {
           دسترسی واردسازی فقط پس از فعال بودن منبع و SHADOW در دسترس است.
         </p>
       )}
-      {error && (
-        <p className="error-banner" role="alert">
-          {error}
-        </p>
-      )}
+      <ToastFeedback text={error} tone="error" />
       {run && (
         <div className="catalog-source-panel" role="status">
           <p>

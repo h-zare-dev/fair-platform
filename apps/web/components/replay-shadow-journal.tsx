@@ -1,4 +1,5 @@
 'use client';
+import { ToastFeedback } from './feedback-toast';
 
 import { useEffect, useRef, useState } from 'react';
 import { formatInteger } from '../lib/traffic';
@@ -167,11 +168,7 @@ export function ReplayShadowJournal() {
                 : 'اجرای آزمون آفلاین'}
         </button>
       )}
-      {error && (
-        <p className="error-banner" role="alert">
-          {error}
-        </p>
-      )}
+      <ToastFeedback text={error} tone="error" />
       {run && (
         <div
           className="catalog-source-panel"

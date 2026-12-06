@@ -1,5 +1,7 @@
 'use client';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useToast } from './feedback-toast';
+import { telegramDeliveryLabels } from '../lib/telegram-delivery-labels';
 
 type Status = {
   enabled: boolean;
@@ -29,11 +31,15 @@ type Recipient = {
   manualChatId: string | null;
   effectiveChatId: string | null;
   disabled: boolean;
+  messageStatus: string | null;
+  messageError: string | null;
 };
 
 const syncErrors: Record<string, string> = {
   SEND_BEFORE_CLOSE:
     'زمان ارسال باید پس از زمان بستن حساب یا هم‌زمان با آن باشد.',
+  ADMIN_MESSAGE_RATE_LIMITED: 'برای ارسال مجدد به این مقصد، ۳۰ ثانیه صبر کنید.',
+  ADMIN_NOT_AVAILABLE: 'مدیر فعال نیست یا در فهرست مقصدها پیدا نشد.',
   TEST_RATE_LIMITED: 'بین دو ارسال همگانی باید حداقل ۱۵ دقیقه فاصله باشد.',
   BROADCAST_IN_PROGRESS: 'ارسال همگانی قبلی هنوز در جریان است.',
   NO_DELIVERY_DESTINATION: 'هیچ مقصد فعالی برای ارسال پیدا نشد.',
@@ -60,7 +66,14 @@ export function TelegramSettings() {
   const [recipients, setRecipients] = useState<Recipient[]>([]);
   const [edits, setEdits] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState('');
+  const notify = useToast();
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [target, setTarget] = useState<{
+    adminId: string;
+    username: string;
+    chatId: string;
+  } | null>(null);
+  const [directMessage, setDirectMessage] = useState('');
   const [composer, setComposer] = useState(false);
   const [message, setMessage] = useState('');
   const [preview, setPreview] = useState<{
@@ -94,8 +107,30 @@ export function TelegramSettings() {
     );
   }, []);
   useEffect(() => {
-    void refresh().catch(() => setNotice('بارگذاری تنظیمات ناموفق بود.'));
-  }, [refresh]);
+    void refresh().catch(() => notify('بارگذاری تنظیمات ناموفق بود.', 'error'));
+  }, [notify, refresh]);
+  const hasPendingMessages = recipients.some((recipient) =>
+    ['PENDING', 'SENDING', 'RETRY'].includes(recipient.messageStatus ?? ''),
+  );
+  useEffect(() => {
+    if (!hasPendingMessages) return;
+    const controller = new AbortController();
+    const timer = window.setInterval(() => {
+      void fetch('/api/v1/owner/telegram/recipients', {
+        cache: 'no-store',
+        signal: controller.signal,
+      })
+        .then(async (response) => {
+          if (response.ok && !controller.signal.aborted)
+            setRecipients((await response.json()) as Recipient[]);
+        })
+        .catch(() => undefined);
+    }, 3500);
+    return () => {
+      controller.abort();
+      window.clearInterval(timer);
+    };
+  }, [hasPendingMessages]);
 
   async function send(
     path: string,
@@ -104,7 +139,6 @@ export function TelegramSettings() {
     refreshAfter = true,
   ) {
     setBusy(true);
-    setNotice('');
     try {
       const r = await fetch('/api/v1/owner/telegram/' + path, {
         method: 'POST',
@@ -123,14 +157,17 @@ export function TelegramSettings() {
             ? explainSyncError(value.message)
             : 'خطای تلگرام',
         );
-      setNotice(ok(value));
+      notify(ok(value), path.endsWith('/preview') ? 'info' : 'success');
       if (refreshAfter) {
         await refresh().catch(() => {
-          setNotice((current) => current + ' · دریافت وضعیت ناموفق بود.');
+          notify('دریافت وضعیت ناموفق بود.', 'error');
         });
       }
     } catch (error) {
-      setNotice(error instanceof Error ? error.message : 'خطای ارتباط با سرور');
+      notify(
+        error instanceof Error ? error.message : 'خطای ارتباط با سرور',
+        'error',
+      );
       if (path === 'sync' || path === 'connection-test')
         await refresh().catch(() => undefined);
     } finally {
@@ -333,7 +370,9 @@ export function TelegramSettings() {
               className="secondary"
               disabled={busy}
               onClick={() =>
-                void refresh().catch(() => setNotice('به‌روزرسانی ناموفق بود.'))
+                void refresh().catch(() =>
+                  notify('به‌روزرسانی ناموفق بود.', 'error'),
+                )
               }
             >
               به‌روزرسانی وضعیت
@@ -368,7 +407,6 @@ export function TelegramSettings() {
               onClick={() => {
                 setComposer(true);
                 setPreview(null);
-                setNotice('');
               }}
             >
               ارسال پیام به همه مدیران
@@ -480,7 +518,6 @@ export function TelegramSettings() {
           )}
         </>
       )}
-      {notice && <p role="status">{notice}</p>}
       <h3>مقصد تلگرام مدیران</h3>
       <p className="muted">
         مقصد دستی بر آیدی پاسارگارد اولویت دارد؛ مقصد نهایی پیش از ارسال قابل
@@ -494,79 +531,147 @@ export function TelegramSettings() {
               <th>آیدی پاسارگارد</th>
               <th>مقصد نهایی</th>
               <th>مقصد دستی</th>
-              <th>عملیات</th>
+              <th>وضعیت آخرین پیام</th>
+              <th>ارسال</th>
             </tr>
           </thead>
           <tbody>
-            {recipients.map((a) => (
-              <tr key={a.adminId}>
-                <td>
-                  {a.username}
-                  {a.disabled ? ' (غیرفعال)' : ''}
-                </td>
-                <td dir="ltr">{a.syncedChatId ?? '—'}</td>
-                <td dir="ltr">{a.effectiveChatId ?? '—'}</td>
-                <td>
-                  <input
-                    aria-label={`مقصد دستی ${a.username}`}
-                    dir="ltr"
-                    value={edits[a.adminId] ?? ''}
-                    onChange={(e) =>
-                      setEdits((s) => ({ ...s, [a.adminId]: e.target.value }))
-                    }
-                    disabled={busy}
-                    placeholder="پیش‌فرض پاسارگارد"
-                  />
-                </td>
-                <td>
-                  <button
-                    className="secondary"
-                    disabled={
-                      busy ||
-                      !settings?.botConfigured ||
-                      a.disabled ||
-                      !(a.manualChatId || a.syncedChatId)?.match(
-                        /^[1-9][0-9]+$/,
-                      )
-                    }
-                    onClick={() => {
-                      if (
-                        window.confirm(
-                          `فقط کلمهٔ «تست» به چت خصوصی ${a.username} ارسال شود؟`,
-                        )
-                      )
-                        void send(
-                          'test-one',
-                          { adminId: a.adminId },
-                          () =>
-                            `پیام «تست» برای ${a.username} در صف قرار گرفت.`,
-                        );
-                    }}
-                  >
-                    تست یک مدیر
-                  </button>{' '}
-                  <button
-                    className="secondary"
-                    disabled={busy}
-                    onClick={() =>
-                      void send(
-                        'override',
-                        {
+            {recipients.map((a) => {
+              const chatId = a.manualChatId || a.syncedChatId;
+              return (
+                <tr key={a.adminId}>
+                  <td>
+                    {a.username}
+                    {a.disabled ? ' (غیرفعال)' : ''}
+                  </td>
+                  <td dir="ltr">{a.syncedChatId ?? '—'}</td>
+                  <td dir="ltr">{a.effectiveChatId ?? '—'}</td>
+                  <td>
+                    <div className="manager-destination-edit">
+                      <input
+                        aria-label={`مقصد دستی ${a.username}`}
+                        dir="ltr"
+                        value={edits[a.adminId] ?? ''}
+                        onChange={(e) =>
+                          setEdits((values) => ({
+                            ...values,
+                            [a.adminId]: e.target.value,
+                          }))
+                        }
+                        disabled={busy}
+                        placeholder="پیش‌فرض پاسارگارد"
+                      />
+                      <button
+                        className="secondary"
+                        disabled={busy}
+                        onClick={() =>
+                          void send(
+                            'override',
+                            {
+                              adminId: a.adminId,
+                              chatId: edits[a.adminId]?.trim() || null,
+                            },
+                            () => `آیدی ${a.username} ذخیره شد.`,
+                          )
+                        }
+                      >
+                        ذخیره
+                      </button>
+                    </div>
+                  </td>
+                  <td className="telegram-row-status">
+                    {telegramDeliveryLabels[a.messageStatus ?? ''] ??
+                      a.messageStatus ??
+                      '—'}
+                    {a.messageError ? ` · ${a.messageError}` : ''}
+                  </td>
+                  <td>
+                    <button
+                      className="secondary"
+                      disabled={
+                        busy ||
+                        !settings?.botConfigured ||
+                        a.disabled ||
+                        !chatId
+                      }
+                      onClick={() => {
+                        if (!chatId) return;
+                        setTarget({
                           adminId: a.adminId,
-                          chatId: edits[a.adminId]?.trim() || null,
-                        },
-                        () => `آیدی ${a.username} ذخیره شد.`,
-                      )
-                    }
-                  >
-                    ذخیره
-                  </button>
-                </td>
-              </tr>
-            ))}
+                          username: a.username,
+                          chatId,
+                        });
+                        setDirectMessage('');
+                        dialog.current?.showModal();
+                      }}
+                    >
+                      ارسال پیام
+                    </button>
+                  </td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </div>
+      <dialog
+        ref={dialog}
+        className="manager-message-dialog"
+        aria-labelledby="manager-message-title"
+        onClose={() => setTarget(null)}
+        onCancel={(event) => {
+          if (busy) event.preventDefault();
+        }}
+      >
+        {target && (
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (busy || !directMessage.trim()) return;
+              void send(
+                'message-one',
+                {
+                  adminId: target.adminId,
+                  chatId: target.chatId,
+                  message: directMessage,
+                },
+                () => {
+                  dialog.current?.close();
+                  return `پیام برای ${target.username} در صف قرار گرفت.`;
+                },
+              );
+            }}
+          >
+            <h3 id="manager-message-title">ارسال پیام به {target.username}</h3>
+            <p className="muted">
+              مقصد تلگرام <bdi>{target.chatId}</bdi>
+            </p>
+            <label htmlFor="manager-message">متن پیام اختصاصی</label>
+            <textarea
+              id="manager-message"
+              rows={6}
+              maxLength={3900}
+              required
+              disabled={busy}
+              value={directMessage}
+              onChange={(event) => setDirectMessage(event.target.value)}
+            />
+            <div className="webhook-copy-actions">
+              <button type="submit" disabled={busy || !directMessage.trim()}>
+                تأیید و ارسال پیام
+              </button>
+              <button
+                type="button"
+                className="secondary"
+                disabled={busy}
+                onClick={() => dialog.current?.close()}
+              >
+                انصراف
+              </button>
+            </div>
+          </form>
+        )}
+      </dialog>
       {!recipients.length && (
         <p className="empty">فعلاً مدیری همگام‌سازی نشده است.</p>
       )}

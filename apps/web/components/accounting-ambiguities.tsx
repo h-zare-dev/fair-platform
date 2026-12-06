@@ -1,4 +1,5 @@
 'use client';
+import { ToastFeedback, useToast } from './feedback-toast';
 import { useEffect, useState } from 'react';
 import { ReportAdminFilter } from './report-admin-filter';
 import { ReportDateRangePicker } from './report-date-range-picker';
@@ -91,6 +92,7 @@ export function AccountingAmbiguities({
   const [saving, setSaving] = useState(false);
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState('');
+  const notify = useToast();
   useEffect(() => {
     let active = true;
     setBusy(true);
@@ -171,6 +173,7 @@ export function AccountingAmbiguities({
         },
       );
       if (!response.ok) throw new Error();
+      notify('تصمیم رفع ابهام ثبت شد.', 'success');
       setRevision((v) => v + 1);
     } catch {
       setError(
@@ -238,11 +241,7 @@ export function AccountingAmbiguities({
             اعمال فیلتر
           </button>
         </form>
-        {error && (
-          <div role="alert" className="error-banner">
-            {error}
-          </div>
-        )}
+        <ToastFeedback text={error} tone="error" />
         <section className="table-card statement-card">
           <div className="section-heading">
             <h2>
@@ -276,7 +275,12 @@ export function AccountingAmbiguities({
                   <th>مبلغ (تومان)</th>
                   {reports && <th>جمع مدیران انتخاب‌شده در بازه</th>}
                   <th>وضعیت</th>
-                  {!reports && <th>ارسال تلگرام</th>}
+                  {!reports && (
+                    <>
+                      <th>ارسال تلگرام</th>
+                      <th>وضعیت ارسال</th>
+                    </>
+                  )}
                 </tr>
               </thead>
               <tbody>
@@ -302,18 +306,16 @@ export function AccountingAmbiguities({
                             : 'بدون ابهام ثبت‌شده'}
                     </td>
                     {!reports && (
-                      <td>
-                        <TelegramReportRowAction
-                          adminId={d.admin}
-                          adminName={d.ownerName || d.admin}
-                          period="day"
-                          day={d.day}
-                          from=""
-                          to=""
-                          pending={d.pending}
-                          disabled={saving || busy}
-                        />
-                      </td>
+                      <TelegramReportRowAction
+                        adminId={d.admin}
+                        adminName={d.ownerName || d.admin}
+                        period="day"
+                        day={d.day}
+                        from=""
+                        to=""
+                        pending={d.pending}
+                        disabled={saving || busy}
+                      />
                     )}
                   </tr>
                 ))}

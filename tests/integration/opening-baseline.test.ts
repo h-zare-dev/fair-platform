@@ -341,4 +341,34 @@ describe('FP-006 opening baseline transaction and recovery', () => {
       db.query('DELETE FROM fair_opening_baseline_reseed_audit'),
     ).rejects.toThrow('OPENING_BASELINE_AUDIT_IMMUTABLE');
   });
+
+  it('locks reseeding when the primary source has a recorded SHADOW day', async () => {
+    const importer = new PostgresOpeningBaseline(db, {
+      listIds: () => Promise.resolve({ ids: [], total: 0 }),
+      details: () => Promise.resolve([]),
+    });
+    const before = await importer.summary();
+    expect(before.cutoverLocked).toBe(false);
+    const insertDay = (source: string) =>
+      db.query(
+        `INSERT INTO fair_shadow_days
+          (source_instance_id,billing_admin_id,local_day,time_zone,window_start,window_end,
+           source_watermark,status,total_toman,create_count,ambiguity_count)
+         VALUES ($1,1,'1405-09-10','Asia/Tehran',now()-interval '1 day',now(),
+           now(),'SHADOW_READY',0,0,0)`,
+        [source],
+      );
+    await insertDay('synthetic-fp003b');
+    expect((await importer.summary()).cutoverLocked).toBe(false);
+    await insertDay('primary');
+    expect(await importer.summary()).toMatchObject({
+      cutoverLocked: true,
+      generation: before.generation,
+      run: before.run,
+    });
+    await expect(importer.start()).rejects.toThrow(
+      'OPENING_BASELINE_CUTOVER_LOCKED',
+    );
+    expect((await importer.summary()).generation).toBe(before.generation);
+  });
 });

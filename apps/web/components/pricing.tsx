@@ -1,4 +1,5 @@
 'use client';
+import { ToastFeedback } from './feedback-toast';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import {
   asciiDigits,
@@ -212,16 +213,8 @@ export function PricingManagement() {
           onChange={(e) => setSource(e.target.value)}
         />
       </label>
-      {error && (
-        <p className="error-banner" role="alert">
-          {error}
-        </p>
-      )}
-      {notice && (
-        <p role="status" className="pricing-success">
-          {notice}
-        </p>
-      )}
+      <ToastFeedback text={error} tone="error" />
+      <ToastFeedback text={notice} tone="success" />
       <div className="pricing-grid">
         <form
           onSubmit={(e) =>

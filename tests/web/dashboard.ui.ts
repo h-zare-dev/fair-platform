@@ -406,9 +406,7 @@ test('wrong password and failed operations show safe errors, never zero substitu
   await page.goto('/login');
   await page.getByLabel('گذرواژهٔ مدیر اصلی').fill('synthetic-wrong');
   await page.getByRole('button', { name: 'ورود به داشبورد ←' }).click();
-  await expect(page.getByRole('main').getByRole('alert')).toContainText(
-    'ورود انجام نشد',
-  );
+  await expect(page.getByRole('alert')).toContainText('ورود انجام نشد');
   await page
     .getByLabel('گذرواژهٔ مدیر اصلی')
     .fill('synthetic-browser-test-password');
@@ -562,7 +560,27 @@ test('Telegram send uses the clicked report row and never a separate date form',
     });
   });
   await page.route('**/telegram/reports/history?**', (route) =>
-    route.fulfill({ json: [] }),
+    route.fulfill({
+      json:
+        new URL(route.request().url()).searchParams.get('date') === '1405-09-10'
+          ? [
+              {
+                adminId: '12',
+                role: 'ADMIN',
+                status: 'SENT',
+                messageId: '17',
+                error: null,
+              },
+              {
+                adminId: '12',
+                role: 'LOG',
+                status: 'SENT',
+                messageId: '18',
+                error: null,
+              },
+            ]
+          : [],
+    }),
   );
   await page.route('**/telegram/reports/queue', (route) =>
     route.fulfill({
@@ -582,7 +600,7 @@ test('Telegram send uses the clicked report row and never a separate date form',
   page.once('dialog', (dialog) => void dialog.accept());
   const queued = page.waitForRequest('**/telegram/reports/queue');
   await target
-    .getByRole('button', { name: 'ارسال گزارش به تلگرام', exact: true })
+    .getByRole('button', { name: 'ارسال به مدیر', exact: true })
     .click();
   expect((await queued).postDataJSON()).toEqual({
     adminId: '12',
@@ -590,6 +608,21 @@ test('Telegram send uses the clicked report row and never a separate date form',
     date: '1405-09-09',
     scope: 'admin',
     resend: false,
+  });
+  const sent = page.getByRole('row').filter({ hasText: '1405-09-10' });
+  await expect(sent.locator('.telegram-row-status')).toContainText(
+    'گروه مدیریت',
+  );
+  await sent.locator('summary').click();
+  page.once('dialog', (dialog) => void dialog.accept());
+  const resend = page.waitForRequest('**/telegram/reports/queue');
+  await sent.getByRole('button', { name: 'ارسال مجدد به گروه مدیریت' }).click();
+  expect((await resend).postDataJSON()).toEqual({
+    adminId: '12',
+    period: 'day',
+    date: '1405-09-10',
+    scope: 'log',
+    resend: true,
   });
 });
 
@@ -603,6 +636,7 @@ test('Owner composes and confirms a custom announcement with automation OFF', as
   await page.getByRole('button', { name: 'ورود به داشبورد ←' }).click();
   await expect(page).toHaveURL(/\/dashboard$/);
   let queued = false;
+  let directSent = false;
   let schedule = {
     periods: { day: true, week: true, month: true },
     closeTime: '00:10',
@@ -637,6 +671,8 @@ test('Owner composes and confirms a custom announcement with automation OFF', as
           manualChatId: null,
           effectiveChatId: '-100123450001',
           disabled: false,
+          messageStatus: directSent ? 'SENT' : null,
+          messageError: null,
         },
       ],
     }),
@@ -644,6 +680,10 @@ test('Owner composes and confirms a custom announcement with automation OFF', as
   await page.route('**/telegram/settings', (route) => {
     schedule = route.request().postDataJSON() as typeof schedule;
     return route.fulfill({ json: {} });
+  });
+  await page.route('**/telegram/message-one', (route) => {
+    directSent = true;
+    return route.fulfill({ json: { queued: 1 } });
   });
   await page.route('**/telegram/broadcast/preview', (route) =>
     route.fulfill({
@@ -671,6 +711,25 @@ test('Owner composes and confirms a custom announcement with automation OFF', as
   await expect(
     page.getByLabel('ارسال ماهانه', { exact: true }),
   ).not.toBeChecked();
+  const manager = page.getByRole('row').filter({ hasText: 'Fair' });
+  await manager
+    .getByRole('button', { name: 'ارسال پیام', exact: true })
+    .click();
+  const dialog = page.getByRole('dialog', { name: 'ارسال پیام به Fair' });
+  await dialog.getByLabel('متن پیام اختصاصی').fill('اطلاعیهٔ اختصاصی');
+  const direct = page.waitForRequest('**/telegram/message-one');
+  await dialog.getByRole('button', { name: 'تأیید و ارسال پیام' }).click();
+  expect((await direct).postDataJSON()).toEqual({
+    adminId: '17',
+    chatId: '-100123450001',
+    message: 'اطلاعیهٔ اختصاصی',
+  });
+  await expect(
+    page
+      .getByRole('status')
+      .filter({ hasText: 'پیام برای Fair در صف قرار گرفت.' }),
+  ).toBeVisible();
+  await expect(manager.getByRole('cell', { name: 'ارسال شد' })).toBeVisible();
   await page.getByRole('button', { name: 'ارسال پیام به همه مدیران' }).click();
   const confirm = page.getByRole('button', { name: 'تأیید و ارسال پیام' });
   await expect(confirm).toBeDisabled();

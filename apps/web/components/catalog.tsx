@@ -1,4 +1,5 @@
 'use client';
+import { useToast, ToastFeedback } from './feedback-toast';
 
 import {
   useCallback,
@@ -166,10 +167,7 @@ export function CatalogManagement({
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [notice, setNotice] = useState<{ id: number; text: string } | null>(
-    null,
-  );
-  const noticeCounter = useRef(0);
+  const notify = useToast();
   const [clock, setClock] = useState(() => Date.now());
   const [popup, setPopup] = useState<Popup | null>(null);
   const opener = useRef<HTMLElement | null>(null);
@@ -195,12 +193,6 @@ export function CatalogManagement({
     const interval = window.setInterval(() => setClock(Date.now()), 30_000);
     return () => window.clearInterval(interval);
   }, []);
-  useEffect(() => {
-    if (!notice) return;
-    const timer = window.setTimeout(() => setNotice(null), 20_000);
-    return () => window.clearTimeout(timer);
-  }, [notice]);
-
   const refresh = useCallback(async () => {
     setConfig(await api<Config>('config?source=primary'));
   }, []);
@@ -334,10 +326,7 @@ export function CatalogManagement({
     try {
       await api(path, payload());
       await refresh();
-      setNotice({
-        id: ++noticeCounter.current,
-        text: `${label} با موفقیت انجام شد.`,
-      });
+      notify(`${label} با موفقیت انجام شد.`, 'success');
       if (!keepOpen) setPopup(null);
       else {
         setAdminId('');
@@ -474,39 +463,7 @@ export function CatalogManagement({
           <small>گزارش‌ها و مقصد مدیران</small>
         </a>
       </nav>
-      {notice && (
-        <div
-          key={notice.id}
-          className="catalog-toast"
-          role="status"
-          aria-live="polite"
-          aria-atomic="true"
-        >
-          <div className="catalog-toast-body">
-            <span className="catalog-toast-icon" aria-hidden="true">
-              ✓
-            </span>
-            <div>
-              <strong>عملیات موفق</strong>
-              <p>{notice.text}</p>
-            </div>
-            <button
-              type="button"
-              className="catalog-toast-close"
-              aria-label="بستن اعلان موفقیت"
-              onClick={() => setNotice(null)}
-            >
-              ×
-            </button>
-          </div>
-          <div className="catalog-toast-progress" aria-hidden="true" />
-        </div>
-      )}
-      {error && !popup && (
-        <p role="alert" className="error-banner">
-          {error}
-        </p>
-      )}
+      <ToastFeedback text={error} tone="error" />
       <div className="catalog-section-heading">
         <div>
           <p className="eyebrow">
@@ -741,11 +698,6 @@ export function CatalogManagement({
                 ×
               </button>
             </header>
-            {error && (
-              <p role="alert" className="error-banner">
-                {error}
-              </p>
-            )}
             {popup.kind === 'create-group' && (
               <form
                 className="catalog-form"

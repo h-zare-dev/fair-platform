@@ -1,4 +1,5 @@
 import './globals.css';
+import { ToastProvider } from '../components/feedback-toast';
 import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
 import { SystemNameProvider } from '../components/system-name';
@@ -22,7 +23,9 @@ export default function RootLayout({
   return (
     <html lang="fa" dir="rtl">
       <body>
-        <SystemNameProvider name={systemName()}>{children}</SystemNameProvider>
+        <SystemNameProvider name={systemName()}>
+          <ToastProvider>{children}</ToastProvider>
+        </SystemNameProvider>
       </body>
     </html>
   );

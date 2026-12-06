@@ -1,4 +1,5 @@
 'use client';
+import { ToastFeedback } from './feedback-toast';
 
 import { useState } from 'react';
 import { asciiDigits, formatGiB, formatInteger } from '../lib/traffic';
@@ -171,11 +172,7 @@ export function CatalogBootstrap() {
       >
         {open ? 'بستن فرم ثبت' : 'باز کردن فرم قیمت‌های ۲۵ پکیج'}
       </button>
-      {error && (
-        <p role="alert" className="error-banner">
-          {error}
-        </p>
-      )}
+      <ToastFeedback text={error} tone="error" />
       {result && (
         <p role="status" className="catalog-source-panel">
           ثبت انجام شد: {formatInteger(result.packageCount)} پکیج،{' '}

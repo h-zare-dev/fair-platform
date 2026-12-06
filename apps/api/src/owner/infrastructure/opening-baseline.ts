@@ -44,7 +44,13 @@ export class PostgresOpeningBaseline {
     generation: number;
   }> {
     try {
-      return await this.db.transaction('SERIALIZABLE', async (tx) => {
+      return await this.db.transaction('READ COMMITTED', async (tx) => {
+        // Share the nightly writer's lock so the first accounting day cannot close
+        // between checking the reseed guard and replacing the selected snapshot.
+        const [nightly] = await tx.query<{ locked: boolean }[]>(
+          "SELECT pg_try_advisory_xact_lock(hashtextextended('fair-shadow-nightly-create',0)) AS locked",
+        );
+        if (!nightly?.locked) throw new OpeningBaselineBusy();
         await tx.query(
           `INSERT INTO fair_opening_baseline_control(source_instance_id)
           VALUES ($1) ON CONFLICT DO NOTHING`,
@@ -54,15 +60,17 @@ export class PostgresOpeningBaseline {
           {
             current_run_id: string | null;
             generation: string;
-            financial_cutover_started_at: Date | null;
+            cutover_locked: boolean;
           }[]
         >(
           `SELECT current_run_id::text,generation::text,
-            financial_cutover_started_at FROM fair_opening_baseline_control
+            financial_cutover_started_at IS NOT NULL OR EXISTS (
+              SELECT 1 FROM fair_shadow_days WHERE source_instance_id=$1
+            ) AS cutover_locked FROM fair_opening_baseline_control
             WHERE source_instance_id=$1 FOR UPDATE`,
           [SOURCE],
         );
-        if (!control || control.financial_cutover_started_at)
+        if (!control || control.cutover_locked)
           throw new OpeningBaselineCutoverLocked();
         const [previous] = await tx.query<
           {
@@ -173,8 +181,11 @@ export class PostgresOpeningBaseline {
         cutover_locked: boolean;
       }[]
     >(
-      `SELECT generation::text,financial_cutover_started_at IS NOT NULL AS cutover_locked
-      FROM fair_opening_baseline_control WHERE source_instance_id=$1`,
+      `SELECT coalesce((SELECT generation FROM fair_opening_baseline_control
+        WHERE source_instance_id=$1),0)::text AS generation,
+        EXISTS (SELECT 1 FROM fair_opening_baseline_control
+          WHERE source_instance_id=$1 AND financial_cutover_started_at IS NOT NULL)
+        OR EXISTS (SELECT 1 FROM fair_shadow_days WHERE source_instance_id=$1) AS cutover_locked`,
       [SOURCE],
     );
     const rows: Row[] = await this.db.query(

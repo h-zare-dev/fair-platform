@@ -1,6 +1,6 @@
 'use client';
 import { useToast } from './feedback-toast';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useRef } from 'react';
 import { telegramDeliveryLabels as statusLabels } from '../lib/telegram-delivery-labels';
 
 type Period = 'day' | 'week' | 'month';
@@ -11,7 +11,27 @@ type Delivery = {
   messageId: string | null;
   error: string | null;
 };
+const states: Record<string, string> = {
+  READY: 'آماده ارسال',
+  SENT: 'ارسال شده',
+  QUEUED: 'در صف',
+  FAILED: 'ناموفق',
+  REVIEW: 'ابهام باز',
+  INCOMPLETE: 'پردازش ناقص',
+  DISABLED: 'مدیر غیرفعال',
+  NO_TARGET: 'بدون مقصد',
+};
 type BulkPreview = {
+  details: {
+    admin: string;
+    name: string;
+    state: string;
+    days: string;
+    reason?: string | null;
+    manager?: string;
+    group?: string;
+    role?: string;
+  }[];
   recipients: number;
   ready: number;
   held: number;
@@ -105,6 +125,45 @@ export function TelegramReportRowAction({
   const notify = useToast();
   const [historyError, setHistoryError] = useState(false);
   const [refresh, setRefresh] = useState(0);
+  const [summary, setSummary] = useState<BulkPreview>();
+  const [confirmation, setConfirmation] = useState<BulkPreview>();
+  const modal = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    if (confirmation) modal.current?.showModal();
+  }, [confirmation]);
+  const queued = summary?.details.some((row) => row.state === 'QUEUED');
+  useEffect(() => {
+    if (adminId || !valid || partial) return;
+    const controller = new AbortController();
+    const load = () =>
+      void request<BulkPreview>(
+        'preview?' + params,
+        undefined,
+        controller.signal,
+      )
+        .then((result) => {
+          if (!controller.signal.aborted) {
+            setSummary(result);
+            setHistoryError(false);
+          }
+        })
+        .catch((error) => {
+          if (
+            !controller.signal.aborted &&
+            !(
+              error instanceof Error &&
+              error.message === errors.PERIOD_NOT_CLOSED
+            )
+          )
+            setHistoryError(true);
+        });
+    load();
+    const timer = queued ? window.setInterval(load, 10000) : undefined;
+    return () => {
+      controller.abort();
+      window.clearInterval(timer);
+    };
+  }, [params, adminId, valid, partial, refresh, queued]);
   const active = history.some((row) =>
     ['PENDING', 'SENDING', 'RETRY'].includes(row.status ?? ''),
   );
@@ -174,24 +233,20 @@ export function TelegramReportRowAction({
     }
   }
 
-  async function sendAll() {
+  async function sendAll(confirmed?: BulkPreview) {
     if (disabled || adminId || busy || !valid || partial) return;
     setBusy(true);
     try {
-      const preview = await request<BulkPreview>('preview?' + params);
-      if (!preview.ready) {
-        notify('هیچ گزارشی آماده نیست.');
+      if (!confirmed) {
+        const fresh = await request<BulkPreview>('preview?' + params);
+        setSummary(fresh);
+        setConfirmation(fresh);
         return;
       }
-      if (
-        !window.confirm(
-          `ارسال واقعی گزارش همه مدیران، بازه ${day}؟\n${preview.ready} گزارش آماده از ${preview.recipients} مدیر؛ ${preview.held} گزارش متوقف است.\nاین اقدام حتی با ارسال خودکار خاموش، پیام واقعی ارسال می‌کند.`,
-        )
-      )
-        return;
+      modal.current?.close();
       const result = await request<{ queued: number; held: number }>(
         'queue-all',
-        { period, date, confirmationToken: preview.confirmationToken },
+        { period, date, confirmationToken: confirmed.confirmationToken },
       );
       notify(
         `${result.queued} گزارش پردازش شد؛ ${result.held} گزارش متوقف ماند.`,
@@ -203,6 +258,7 @@ export function TelegramReportRowAction({
         'error',
       );
     } finally {
+      if (confirmed) setRefresh((value) => value + 1);
       setBusy(false);
     }
   }
@@ -270,11 +326,116 @@ export function TelegramReportRowAction({
             {resend ? 'ارسال مجدد' : 'ارسال'}
           </button>
         )}
+        {confirmation && (
+          <dialog
+            className="manager-message-dialog period-preview"
+            ref={modal}
+            aria-label="پیش‌نمایش گزارش مدیران"
+            onClose={() => setConfirmation(undefined)}
+          >
+            <h2>
+              گزارش مدیران · <bdi>{day}</bdi>
+            </h2>
+            <p>
+              از {confirmation.recipients} مدیر، {confirmation.ready} آماده
+              ارسال و {confirmation.held} متوقف هستند.
+            </p>
+            <div className="period-counts">
+              {Object.entries(states).map(([key, label]) => (
+                <span key={key}>
+                  {label}{' '}
+                  {confirmation.details.filter((d) => d.state === key).length}
+                </span>
+              ))}
+            </div>
+            <div className="period-list">
+              <table>
+                <thead>
+                  <tr>
+                    <th>مدیر</th>
+                    <th>روز ثبت‌شده</th>
+                    <th>وضعیت</th>
+                    <th>ارسال به مدیر</th>
+                    <th>گروه مدیریت</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {confirmation.details.map((d) => (
+                    <tr key={d.admin}>
+                      <td>
+                        <bdi>{d.name}</bdi>
+                      </td>
+                      <td>{d.days}</td>
+                      <td>
+                        {states[d.state]}
+                        {d.reason === 'SOURCE'
+                          ? ' · روز بدون ثبت سراسری یا خطای دریافت'
+                          : d.reason === 'EVENTS'
+                            ? ' · رویداد محاسبه‌نشده'
+                            : d.reason === 'CLOSURE'
+                              ? ' · حساب روز نهایی نشده'
+                              : ''}
+                        {d.role === 'LOG' ? ' · فقط گروه مدیریت' : ''}
+                      </td>
+                      <td>{statusLabels[d.manager ?? ''] ?? '—'}</td>
+                      <td>{statusLabels[d.group ?? ''] ?? '—'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <p>
+              فقط موارد آماده ارسال می‌شوند. حتی با ارسال خودکار خاموش، پیام
+              واقعی فرستاده می‌شود.
+            </p>
+            <div className="period-counts">
+              <button
+                type="button"
+                className="secondary"
+                onClick={() => modal.current?.close()}
+              >
+                انصراف
+              </button>
+              <button
+                type="button"
+                disabled={busy || !confirmation.ready || unavailable}
+                onClick={() => void sendAll(confirmation)}
+              >
+                تأیید ارسال {confirmation.ready} گزارش
+              </button>
+            </div>
+          </dialog>
+        )}
       </td>
       <td className="telegram-row-status">
+        {!partial && !adminId && summary && (
+          <button
+            type="button"
+            disabled={busy || unavailable}
+            className="secondary period-summary"
+            onClick={() => void sendAll()}
+          >
+            {Object.entries(states).map(([key, label]) => {
+              const count = summary.details.filter(
+                (d) => d.state === key,
+              ).length;
+              return count ? (
+                <span key={key}>
+                  {label} {count}
+                </span>
+              ) : null;
+            })}
+          </button>
+        )}
         {partial && <span>ابتدا کل دوره را انتخاب کنید.</span>}
         {held && <span>در انتظار رفع ابهام</span>}
-        {!partial && !held && !historyError && !primary && !log && '—'}
+        {!partial &&
+          !held &&
+          !historyError &&
+          !primary &&
+          !log &&
+          !summary &&
+          '—'}
         {([primary, log] as const).map(
           (delivery) =>
             delivery && (

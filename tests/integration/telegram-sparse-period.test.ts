@@ -39,6 +39,37 @@ it('queues sparse weeks once, preserving historical holds and refusing incomplet
     await db.query(`INSERT INTO fair_shadow_reviews(id,day_id,package_id,package_name,amount_toman,package_bytes)
       SELECT gen_random_uuid(),id,1,'example',100000,53687091200 FROM fair_shadow_days WHERE billing_admin_id=57`);
     const service = create();
+    const [batch] = await db.query<{ id: string }[]>(
+      `INSERT INTO pasarguard_webhook_batches
+       (source_instance_id,received_at,payload_hash,event_count,processing_status)
+       VALUES('primary',now(),repeat('c',64),1,'NORMALIZED') RETURNING id::text`,
+    );
+    const [event] = await db.query<{ id: string }[]>(
+      `INSERT INTO pasarguard_events
+       (batch_id,batch_index,source_instance_id,semantic_fingerprint,action,external_user_id,
+        username,user_status,data_limit_bytes,used_traffic_bytes,lifetime_used_bytes,billing_admin_id,
+        billing_admin_username,source_enqueued_at,event_status,first_seen_at,last_seen_at,on_hold_expire_duration_seconds)
+       VALUES($1,0,'primary',repeat('b',64),'user_created',900,'synthetic-account','on_hold',
+        53687091200,0,0,17,'synthetic-admin','2026-12-05T12:00:00Z','READY_FOR_ACCOUNTING',
+        '2026-12-05T12:00:00Z','2026-12-05T12:00:00Z',2592000) RETURNING id::text`,
+      [batch!.id],
+    );
+
+    expect(await service.bulkPreview('week', week)).toMatchObject({
+      ready: 111,
+      held: 1,
+    });
+    await db.query(
+      "INSERT INTO fair_shadow_late_events(event_id,day_id,source_instance_id,billing_admin_id,local_day) SELECT $1,id,'primary',17,local_day FROM fair_shadow_days WHERE billing_admin_id=17 AND local_day='1405-09-14'",
+      [event!.id],
+    );
+    const preview = await service.bulkPreview('week', week);
+    expect(preview.details.find((r) => r.admin === '17')?.state).toBe('REVIEW');
+    await db.query(
+      'WITH rev AS (INSERT INTO fair_shadow_reviews(id,day_id,amount_toman,package_bytes) SELECT gen_random_uuid(),day_id,0,0 FROM fair_shadow_late_events WHERE event_id=$1 RETURNING id) INSERT INTO fair_shadow_review_events SELECT $1,id FROM rev',
+      [event!.id],
+    );
+
     expect(await service.bulkPreview('week', week)).toMatchObject({
       ready: 112,
       held: 0,

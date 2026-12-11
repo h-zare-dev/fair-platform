@@ -149,3 +149,26 @@ Staging can explicitly review the new migration using the telegram-messages
 approval mode. Existing message and report history is retained; reverting
 the schema after announcements exist is intentionally rejected rather than
 deleting them.
+
+## Owner correction for sparse periods (2026-12-11)
+
+For weeks and months sum the existing closed days per participating manager.
+A manager can be inactive on any subset of days. Require a primary closure
+somewhere on every calendar day, check known batch failures, unresolved
+ingestion issues and unaccounted events, and retain per-manager review checks.
+This is evidence from the local inbox only. An upstream omission that leaves
+no local trace cannot be detected. Do not invent zero rows or amend the ledger.
+A day held earlier still requires manual daily release. A resolved hold no
+longer vetoes a weekly or monthly statement.
+
+The first enabled scheduler tick records PERIOD_CUTOVER in the existing audit
+log. A window already due at installation stays manual. Future scheduled
+periods include activity before mid-period activation, provided the period
+ended on or after activation. Preview status follows the primary destination.
+Group copies have independent history. Bulk confirmation skips previously
+sent, in-flight and failed primary deliveries. Retry failures individually.
+
+Before production upgrade verify an independent restorable snapshot and save
+day counts, totals, review and delivery history. After upgrade compare the same
+closed dates, verify the schedule and preview the missed week before manual
+confirmation. No schema, volume, runtime grant or migration changes.

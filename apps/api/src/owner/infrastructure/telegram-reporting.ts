@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { DataSource } from 'typeorm';
-import { localJalaliDate } from '@fair-platform/calendar';
+import { jalaliValidityWindow, localJalaliDate } from '@fair-platform/calendar';
 import { type ReportWeekStart } from '../application/shadow-report-periods.js';
 import {
   completePeriodBounds,
@@ -609,6 +609,49 @@ export class TelegramReporting {
     return { queued: 1 };
   }
 
+  // Sparse closures are normal. Require source-wide daily evidence and
+  // reject known gaps before interpreting an absent admin-day as inactivity.
+  private async coverage(
+    period: TelegramPeriod,
+    bounds: { start: string; end: string },
+    adminId?: string,
+  ) {
+    if (period === 'day')
+      return { complete: true, unfinished: new Set<string>() };
+    const window = jalaliValidityWindow(this.zone, bounds.start, bounds.end);
+    const [health] = await this.db.query<
+      { complete: boolean; unfinished: string[] }[]
+    >(
+      `
+      SELECT (SELECT count(DISTINCT local_day) FROM fair_shadow_days
+        WHERE source_instance_id='primary' AND local_day BETWEEN $1 AND $2)=$3
+        AND NOT EXISTS (SELECT 1 FROM pasarguard_webhook_batches b
+          WHERE b.source_instance_id='primary' AND b.received_at >= $4 AND b.received_at < $5::timestamptz + interval '10 minutes'
+          AND (b.processing_status <> 'NORMALIZED' OR EXISTS (
+            SELECT 1 FROM pasarguard_ingestion_issues i WHERE i.batch_id=b.id AND i.resolved_at IS NULL)))
+          AS complete,
+        ARRAY(SELECT DISTINCT e.billing_admin_id::text FROM pasarguard_events e
+          WHERE e.source_instance_id='primary' AND e.source_enqueued_at >= $4 AND e.source_enqueued_at < $5
+          AND ($6::bigint IS NULL OR e.billing_admin_id=$6)
+          AND e.action IN ('user_created','user_updated','data_usage_reset','data_reset_by_next')
+          AND NOT EXISTS (SELECT 1 FROM fair_shadow_items i WHERE i.event_id=e.id)
+          AND NOT EXISTS (SELECT 1 FROM fair_shadow_late_events l WHERE l.event_id=e.id)
+        ) AS unfinished`,
+      [
+        bounds.start,
+        bounds.end,
+        jalaliSpanDays(bounds.start, bounds.end),
+        window.fromUtc,
+        window.untilUtc,
+        adminId ?? null,
+      ],
+    );
+    return {
+      complete: health?.complete === true,
+      unfinished: new Set(health?.unfinished),
+    };
+  }
+
   private async createStatement(
     adminId: string,
     period: TelegramPeriod,
@@ -617,6 +660,9 @@ export class TelegramReporting {
     const bounds = completePeriodBounds(date, period, this.weekStart);
     if (bounds.end >= this.day())
       throw new TelegramReportBlocked('PERIOD_NOT_CLOSED');
+    const coverage = await this.coverage(period, bounds, adminId);
+    if (!coverage.complete || coverage.unfinished.has(adminId))
+      throw new TelegramReportBlocked('PERIOD_MISSING_DAILY_CLOSURES');
     const existing = await this.db.query<StatementRow[]>(
       `SELECT id::text,body,content_hash FROM fair_telegram_reports
        WHERE source_instance_id='primary' AND billing_admin_id=$1::bigint
@@ -635,10 +681,7 @@ export class TelegramReporting {
          WHERE r.source='primary' AND r.admin=$1 AND r.day BETWEEN $2 AND $3`,
         [adminId, bounds.start, bounds.end],
       );
-      if (
-        !closure ||
-        Number(closure.days) !== jalaliSpanDays(bounds.start, bounds.end)
-      )
+      if (!closure || Number(closure.days) < 1)
         throw new TelegramReportBlocked('PERIOD_MISSING_DAILY_CLOSURES');
       if (closure.pending !== '0' || closure.not_ready !== '0')
         throw new TelegramReportBlocked('PERIOD_PENDING_REVIEW');
@@ -653,7 +696,7 @@ export class TelegramReporting {
         [adminId, period, bounds.start, bounds.end],
       );
       if (already[0]) return already[0];
-      const requiredDays = jalaliSpanDays(bounds.start, bounds.end);
+
       const [aggregate] = await tx.query<
         {
           count: string;
@@ -672,7 +715,7 @@ export class TelegramReporting {
          WHERE r.source='primary' AND r.admin=$1 AND r.day BETWEEN $2 AND $3`,
         [adminId, bounds.start, bounds.end],
       );
-      if (!aggregate || Number(aggregate.count) !== requiredDays)
+      if (!aggregate || Number(aggregate.count) < 1)
         throw new TelegramReportBlocked('PERIOD_MISSING_DAILY_CLOSURES');
       if (aggregate.pending !== '0' || aggregate.not_ready !== '0')
         throw new TelegramReportBlocked('PERIOD_PENDING_REVIEW');
@@ -890,31 +933,78 @@ export class TelegramReporting {
       throw new TelegramReportBlocked('TOO_MANY_ADMINS');
     const recipients = await this.recipients();
     const byId = new Map(recipients.map((row) => [row.adminId, row]));
-    const requiredDays = jalaliSpanDays(bounds.start, bounds.end);
+    const settings = await this.getSettings();
+    const coverage = await this.coverage(period, bounds);
+    const history = await this.db.query<
+      { admin: string; role: string; status: string }[]
+    >(
+      `
+      SELECT DISTINCT ON (r.billing_admin_id,d.target_role)
+        r.billing_admin_id::text AS admin,d.target_role AS role,d.status
+      FROM fair_telegram_reports r JOIN fair_telegram_deliveries d ON d.report_id=r.id
+      WHERE r.source_instance_id='primary' AND r.period=$1 AND r.start_day=$2 AND r.end_day=$3
+      ORDER BY r.billing_admin_id,d.target_role,d.id DESC`,
+      [period, bounds.start, bounds.end],
+    );
+    const latest = new Map(
+      history.map((row) => [row.admin + '/' + row.role, row.status]),
+    );
     const snapshot = admins.map(({ admin, days, pending, not_ready }) => {
       const recipient = byId.get(admin);
-      const eligible =
-        Number(days) === requiredDays &&
-        pending === '0' &&
-        not_ready === '0' &&
-        !recipient?.disabled &&
-        Boolean(
-          recipient?.manualChatId || recipient?.syncedChatId || this.logChatId,
-        );
+      const targets = telegramTargets(
+        recipient?.syncedChatId ?? null,
+        recipient?.manualChatId ?? null,
+        this.logChatId,
+        settings.copy_to_management,
+      );
+      const role = targets[0]?.role;
+      const status = role ? latest.get(admin + '/' + role) : undefined;
+      const state =
+        pending !== '0'
+          ? 'REVIEW'
+          : !coverage.complete ||
+              coverage.unfinished.has(admin) ||
+              not_ready !== '0'
+            ? 'INCOMPLETE'
+            : recipient?.disabled
+              ? 'DISABLED'
+              : !role
+                ? 'NO_TARGET'
+                : status === 'SENT'
+                  ? 'SENT'
+                  : status === 'FAILED'
+                    ? 'FAILED'
+                    : status
+                      ? 'QUEUED'
+                      : 'READY';
       return {
         admin,
         days,
         pending,
         not_ready,
-        disabled: recipient?.disabled ?? false,
-        destination:
-          recipient?.manualChatId || recipient?.syncedChatId || this.logChatId,
-        eligible,
+        targets,
+        reason:
+          state === 'INCOMPLETE'
+            ? !coverage.complete
+              ? 'SOURCE'
+              : coverage.unfinished.has(admin)
+                ? 'EVENTS'
+                : 'CLOSURE'
+            : null,
+        state,
+        name: recipient?.username ?? admin,
+        manager: latest.get(admin + '/ADMIN'),
+        group: latest.get(admin + '/LOG'),
       };
     });
-    const ready = snapshot.filter((row) => row.eligible).length;
-    // A changed recipient/destination/closure invalidates the Owner's preview.
-    const settings = await this.getSettings();
+    const details = snapshot.map(({ targets, ...detail }) => ({
+      ...detail,
+      role: targets[0]?.role,
+    }));
+    const ready = details.filter((row) => row.state === 'READY').length;
+    const held = details.filter((row) =>
+      ['REVIEW', 'INCOMPLETE', 'DISABLED', 'NO_TARGET'].includes(row.state),
+    ).length;
     const confirmationToken = createHash('sha256')
       .update(
         JSON.stringify([period, bounds, snapshot, settings.copy_to_management]),
@@ -923,7 +1013,8 @@ export class TelegramReporting {
     return {
       recipients: admins.length,
       ready,
-      held: admins.length - ready,
+      held,
+      details,
       confirmationToken,
     };
   }
@@ -940,16 +1031,10 @@ export class TelegramReporting {
       throw new TelegramReportBlocked('RECIPIENT_PREVIEW_CHANGED');
     if (preview.ready === 0)
       throw new TelegramReportBlocked('NO_ELIGIBLE_REPORTS');
-    const bounds = completePeriodBounds(date, period, this.weekStart);
-    const admins = await this.db.query<{ admin: string }[]>(
-      `SELECT DISTINCT admin FROM fair_shadow_day_reports
-       WHERE source='primary' AND day BETWEEN $1 AND $2
-       ORDER BY admin LIMIT 501`,
-      [bounds.start, bounds.end],
-    );
     let queued = 0;
-    let held = 0;
-    for (const { admin } of admins) {
+    let held = preview.held;
+    for (const { admin, state } of preview.details) {
+      if (state !== 'READY') continue;
       try {
         await this.queueOne(admin, period, date, 'both', false, 'MANUAL');
         queued++;
@@ -1008,8 +1093,15 @@ export class TelegramReporting {
       if (!settings.enabled || !settings.enabled_since_day || !this.source)
         return;
       const send = parseTelegramClock(this.clocks(settings).sendTime);
-      if (localMinute(now, this.zone) < send.hour * 60 + send.minute) return;
+      const due = localMinute(now, this.zone) >= send.hour * 60 + send.minute;
       const today = this.day(now);
+      const [gate] = await this.db.query<{ first_end: string }[]>(
+        "SELECT detail->>'firstEnd' AS first_end FROM fair_telegram_owner_actions WHERE action='PERIOD_CUTOVER' ORDER BY id LIMIT 1",
+      );
+      const firstEnd =
+        gate?.first_end ?? (due ? today : previousJalaliDay(today));
+      if (!gate) await this.audit('PERIOD_CUTOVER', { firstEnd });
+      if (!due) return;
       // When upstream ID sync is configured, do not broadcast to stale cached
       // recipients after a missed or failed pre-report sync. An Owner can run
       // manual sync after midnight to release the gate safely.
@@ -1066,33 +1158,25 @@ export class TelegramReporting {
           if (!(error instanceof TelegramReportBlocked)) throw error;
         }
       }
-      // Aggregate only complete, held-free periods; no partial management totals.
+      // Never replay a period whose send window had already opened at upgrade.
       const yesterday = previousJalaliDay(today);
       for (const period of ['week', 'month'] as const) {
         const bounds = completePeriodBounds(yesterday, period, this.weekStart);
         if (
           !this.periodEnabled(settings, period) ||
           bounds.end !== yesterday ||
-          bounds.start < settings.enabled_since_day ||
-          bounds.start <
-            (settings.schedule?.starts?.[period] ?? settings.enabled_since_day)
+          bounds.end < settings.enabled_since_day ||
+          bounds.end <
+            (settings.schedule?.starts?.[period] ??
+              settings.enabled_since_day) ||
+          bounds.end < firstEnd
         )
           continue;
-        const admins = [
-          ...new Set(
-            rows
-              .filter((r) => r.day >= bounds.start && r.day <= bounds.end)
-              .map((r) => r.admin),
-          ),
-        ];
-        for (const admin of admins) {
-          const [held] = await this.db.query<{ held: boolean }[]>(
-            `SELECT EXISTS(SELECT 1 FROM fair_telegram_held_days
-             WHERE source_instance_id='primary' AND billing_admin_id=$1::bigint
-               AND local_day BETWEEN $2 AND $3) AS held`,
-            [admin, bounds.start, bounds.end],
-          );
-          if (held?.held) continue;
+        // Discover the whole period independently of the bounded daily backlog.
+        // Old daily holds remain auditable, only current review evidence blocks a period.
+        const preview = await this.bulkPreview(period, yesterday);
+        for (const { admin, state } of preview.details) {
+          if (state !== 'READY') continue;
           try {
             await this.queueOne(
               admin,
@@ -1122,7 +1206,8 @@ export class TelegramReporting {
   private async queueAggregate(period: TelegramPeriod, date: string) {
     if (!this.logChatId) return;
     const bounds = completePeriodBounds(date, period, this.weekStart);
-    const expectedDays = jalaliSpanDays(bounds.start, bounds.end);
+    const coverage = await this.coverage(period, bounds);
+    if (!coverage.complete || coverage.unfinished.size) return;
     const source = await this.db.query<
       { admin: string; count: string; pending: string; not_ready: string }[]
     >(
@@ -1136,10 +1221,7 @@ export class TelegramReporting {
     if (
       !source.length ||
       source.some(
-        (r) =>
-          Number(r.count) !== expectedDays ||
-          r.pending !== '0' ||
-          r.not_ready !== '0',
+        (r) => Number(r.count) < 1 || r.pending !== '0' || r.not_ready !== '0',
       )
     )
       return;

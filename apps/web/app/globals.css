@@ -1997,3 +1997,41 @@ footer {
 .telegram-row-status div + div {
   margin-block-start: 0.3rem;
 }
+.manager-message-dialog.period-preview {
+  width: min(48rem, 96vw);
+  max-height: 90dvh;
+  white-space: normal;
+}
+.period-list {
+  max-height: 40dvh;
+  overflow: auto;
+}
+.period-list table {
+  min-width: 36rem;
+  width: 100%;
+}
+.period-list :is(td, th) {
+  padding: 0.55rem;
+}
+.period-list th {
+  position: sticky;
+  top: 0;
+  background: var(--surface);
+}
+.period-counts,
+button.period-summary {
+  display: flex;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.period-counts span {
+  padding: 0.3rem 0.6rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+}
+button.period-summary {
+  font-size: 0.8rem;
+  white-space: nowrap;
+  max-width: 18rem;
+}

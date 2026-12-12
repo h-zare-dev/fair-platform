@@ -1,6 +1,6 @@
 ---
-name: Agent implementation task
-about: Owner-approved specification required before autonomous execution; never a blanket agent authorization
+name: Implementation task
+about: Track Owner-approved scope, implementation, review and QA
 title: "[Agent Task] "
 ---
 
@@ -14,7 +14,7 @@ Owner approval evidence: `<owner-authenticated approval reference>`
 
 Base: `development`
 
-> An Issue alone does not authorize execution. ChatGPT and Owner set the scope; the laptop Orchestrator checks exact spec SHA and Owner approval before queueing.
+> An Issue alone does not authorize execution. ChatGPT and Owner set the scope; verify the spec SHA and Owner approval manually. The autonomous queue is retired.
 
 ## Scope and acceptance criteria
 
@@ -23,13 +23,13 @@ Base: `development`
 - [ ] Declare areas explicitly out of scope.
 - [ ] Identify undecided accounting/financial rules; block if unresolved.
 
-## Agent evidence
+## Verification evidence
 
 - [ ] Implementation: committed SHA / unit and integration results
 - [ ] Independent Review: same SHA / findings and verdict
 - [ ] Independent QA: same SHA / regression and adversarial results
 - [ ] Merge candidate: latest development SHA / CI
-- [ ] Isolated Lab: tested SHA/digest / real PasarGuard and E2E results
+- [ ] When authorized, isolated acceptance evidence for the tested SHA without private data
 - [ ] Rework loops: defect→fix→all rechecks recorded
 - [ ] Owner final review: only Owner may mark PR Ready and merge
 - [ ] Post-merge: actual development SHA and checks pass

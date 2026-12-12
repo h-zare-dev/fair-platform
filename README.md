@@ -1,115 +1,38 @@
 # Fair Platform
 
-Fair Platform is a production-focused modular platform for Pasarguard accounting, pricing, reporting, automation, and future sales services.
+Fair Platform turns PasarGuard account activity into daily statements for the administrators who own those accounts. The Owner can trace a total back to source events, see why a transaction needs review and check where a report was sent.
 
-> **Staging status (2026-11-25).** The Owner completed the 122-day historical SHADOW replay with original PasarGuard identifiers and reviewed the statement totals. Staging already has an authenticated second-webhook endpoint, opening baseline import and a nightly Create-only closer. Historical Update/Reset support and period reports are available in replay. Follow the [webhook pilot](docs/deployment/WEBHOOK-PILOT.md) for the smoke test and the remaining settlement work.
+**Accounting runs in SHADOW.** A statement can go to a real Telegram chat without posting a live debt. Delivery and financial cutover are separate decisions.
 
-## Technology
-- Node.js 24 LTS
-- TypeScript
-- NestJS 12
-- Fastify HTTP adapter
-- Next.js 16
-- PostgreSQL 17
-- TypeORM
-- Zod
-- Vitest
-- pnpm workspaces
-- Docker / Docker Compose
-- GitHub Actions
+## From account activity to a statement
 
-## Repository Layout
-- `apps/api` — NestJS + Fastify HTTP process.
-- `apps/worker` — NestJS application-context worker process without HTTP.
-- `apps/web` — Next.js Owner UI.
-- `packages/accounting` — accounting domain boundary.
-- `packages/pricing` — pricing domain boundary.
-- `packages/calendar` — planned shared Jalali reporting/calendar boundary (not yet a complete reporting service).
-- `packages/pasarguard` — Pasarguard integration boundary.
-- `packages/contracts` — reserved shared contract boundary (partial/placeholder).
-- `packages/shared` — reserved cross-cutting primitives boundary (partial/placeholder).
-- `tests` — contract, E2E, fixture, and golden-test assets.
-- `docs` — authoritative architecture, domain, security, testing, and workflow documentation.
+1. **Receive.** An authenticated webhook stores a batch once. Normalization separates usable events from receipt issues and keeps the operator distinct from the billing administrator.
+2. **Price.** At local day close, Fair uses historical group membership and applicable direct exceptions. Tariffs can specify an exact package or a rate per GiB. Calculations use integer bytes and Toman.
+3. **Review.** The Persian, right-to-left Owner panel shows events, processing errors, late arrivals and accounting ambiguities. A decision links the selected events to one reviewed amount, including an explicit zero when appropriate.
+4. **Report.** Daily, weekly and monthly views show volume and money. An administrator active on five days can receive a full weekly statement when the source covers all seven days and the administrator’s records are complete.
+5. **Deliver.** The Owner can preview recipients, schedule periods independently, inspect attempts and resend a stored statement. Direct messages and announcements have their own recipient rules.
 
-## Prerequisites
-- Node.js 24
-- pnpm 12.6.0
-- Docker with Compose support
+## Technology and code map
 
-## Owner-operated production installation and updates
+| Area | Implementation |
+| --- | --- |
+| [Owner panel](apps/web) | Next.js 16, React 19, TypeScript, Persian UI and calendar controls |
+| [Owner API](apps/api/src/owner) | Node.js 24, NestJS 12, Fastify, Zod, background processing and Telegram delivery |
+| [PasarGuard](packages/pasarguard) | Authenticated ingestion, encrypted temporary payloads and deduplication |
+| [Calendar](packages/calendar) | Jalali dates and timezone-aware business boundaries |
+| [Accounting](packages/accounting) and [pricing](packages/pricing) | Ledger primitives and quote logic. The active [nightly classifier](apps/api/src/owner/infrastructure/nightly-shadow.ts) uses the atomic catalog |
+| Persistence | PostgreSQL 17, TypeORM migrations and transactional SQL |
+| Verification | pnpm workspaces, Vitest, Testcontainers, Playwright and GitHub Actions |
+| Distribution | Docker images, GHCR, Compose and Caddy |
 
-On a dedicated Ubuntu server, download the single interactive installer:
+## Further reading
 
-```bash
-curl -fsSLo /root/fair-platform-install.sh https://github.com/h-zare-dev/fair-platform/releases/latest/download/bootstrap.sh && bash /root/fair-platform-install.sh
-```
-
-Choose `latest` for the current stable release (default), `dev` for the last published development build, or an explicit version such as `v1.0.0`. Updates remember the last successful selection. For an existing installation, download the launcher above once and choose update. PostgreSQL data, credentials and site configuration remain in their existing locations. GitHub Actions builds the images. The server pulls four runtime images and extracts only production Compose files and operator scripts from the deployment image. The deployment image never runs. The first upgrade checks the existing deployment files against their original release hashes included in the bundle.
-
-A human Owner merges development into protected main after CI succeeds. Set VERSION before promotion. CI publishes the reviewed SHA images, version aliases and latest, then creates the GitHub release. Development publishes dev aliases independently. Neither channel automatically updates a running production server.
-
-The menu handles first-time installation, reviewed app-only updates, changing
-the panel hostname/IP, and the read-only admin directory. Explicit commands
-are `bash /root/fair-platform-install.sh install` and
-`bash /root/fair-platform-install.sh update`. No application source checkout is
-required; existing database volumes and passwords are preserved on updates.
-During setup, configure the PasarGuard directory and choose whether to enable SHADOW (default off). If enabled, open Settings → Initialization, add the second webhook alongside the existing webhook and start the opening account import. Existing accounts create no opening debt. App updates prompt to preserve active SHADOW.
-
-See the [operator safety checks](docs/deployment/PRODUCTION-SHADOW-INSTALL.md).
-
-Using mise:
-
-```bash
-mise install
-```
-
-## Local Development
-Copy the example environment file, start development infrastructure, then install dependencies:
-
-```bash
-cp .env.example .env
-docker compose -f docker/compose.dev.yml up -d
-pnpm install
-pnpm build
-pnpm --filter @fair-platform/pasarguard migration:run
-pnpm dev
-```
-
-Provide a valid `APP_ENCRYPTION_KEY` and load environment variables before running migrations or processes. Webhooks are denied by default; the explicit development/test bypass and full operation details are documented in [FP-001 implementation](docs/tasks/FP-001-implementation.md).
-
-## Quality Commands
-
-```bash
-pnpm format:check
-pnpm lint
-pnpm typecheck
-pnpm test:unit
-pnpm test:integration
-pnpm test:e2e
-pnpm test
-pnpm build
-```
-
-## Documentation
-Start with `AGENTS.md`, then read:
-- [`docs/deployment/PRODUCTION-SHADOW-INSTALL.md`](docs/deployment/PRODUCTION-SHADOW-INSTALL.md) — Owner-only isolated production-host installation candidate (Shadow OFF; not financial go-live).
-- **[`docs/ROADMAP.md`](docs/ROADMAP.md) — canonical roadmap, current statuses and Owner-only merge gates.**
-- [`docs/CURRENT_STATE_AND_POLICY_2026-11-19.md`](docs/CURRENT_STATE_AND_POLICY_2026-11-19.md) — **current** implemented/Owner-observed status and Staging risk exceptions; read before historical planning docs.
-- [`docs/tasks/FP-ACCOUNTING-NIGHTLY-SETTLEMENT-DRAFT.md`](docs/tasks/FP-ACCOUNTING-NIGHTLY-SETTLEMENT-DRAFT.md) — Owner-approved **future design**, not yet implemented or authorized for live billing.
-- [`docs/tasks/FP-003B-operational-dashboard.md`](docs/tasks/FP-003B-operational-dashboard.md) — historical approved implementation contract.
-- [`docs/deployment/FP-003B-staging-runbook.md`](docs/deployment/FP-003B-staging-runbook.md) — current release notes plus explicitly marked historical operator procedures.
-- [`docs/adr/0015-public-https-staging-and-controlled-delivery.md`](docs/adr/0015-public-https-staging-and-controlled-delivery.md), [0016](docs/adr/0016-disposable-staging-local-backup-and-owner-merge-cd.md), [0017](docs/adr/0017-no-automatic-backup-for-disposable-synthetic-staging.md) — Staging decision sequence; later scope-limited exceptions override earlier plans.
-- `docs/PROJECT_BLUEPRINT.md`
-- `docs/ARCHITECTURE.md`
-- `docs/DOMAIN_RULES.md`
-- `docs/integrations/PASARGUARD.md`
-- `docs/TESTING_POLICY.md`
-- `docs/SECURITY_POLICY.md`
+- [Product scope](docs/PROJECT_BLUEPRINT.md) and [milestones](docs/ROADMAP.md)
+- [Accounting rules](docs/DOMAIN_RULES.md) and [pricing examples](docs/fp004-owner-pricing.md)
+- [Report eligibility and delivery](docs/REPORTING.md)
+- [Architecture](docs/ARCHITECTURE.md) and [PasarGuard contract](docs/integrations/PASARGUARD.md)
+- [Security](docs/SECURITY_POLICY.md) and [test strategy](docs/TESTING_POLICY.md)
 
 ## License
-No license has been selected yet. All rights are reserved unless and until a license is explicitly added.
 
-For the seven-day parallel webhook accounting pilot, open **Settings → Initialization**
-to copy the second webhook URL and credential. Inspect receipts on the dashboard
-and nightly totals and pending decisions under accounting ambiguities.
-See [the Staging pilot procedure](docs/deployment/WEBHOOK-PILOT.md).
+No license has been selected yet. All rights are reserved unless and until a license is explicitly added.

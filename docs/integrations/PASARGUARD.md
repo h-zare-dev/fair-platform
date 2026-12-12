@@ -3,7 +3,9 @@
 ## Scope
 v1.0 integrates with one Pasarguard instance through official Webhooks and API. Fair never depends on or modifies Pasarguard database schema.
 
-Feature order/status: [`ROADMAP.md`](../ROADMAP.md), [current state](../CURRENT_STATE_AND_POLICY_2026-11-19.md). FP-003A is offline replay only. FP-003B is the Owner-reported activated **public HTTPS, Owner-authenticated SYNTHETIC STAGING dashboard** at `panel.fairisfair.ir`, with isolated Fair PostgreSQL and protected post-Owner-merge delivery. **No real source webhook/billing route, live monetary classification or direct Pasarguard/Pasarjew database connection** is authorized. A future narrow, Owner-approved **read-only real Pasarguard admin `id`/`username` directory** via the official API is proposed in [FP-004 addendum](../tasks/FP-004-owner-ui-admin-directory-and-timezone.md), but is not active without separately provisioned restricted credentials. Preserve the webhook authenticator's fail-closed guard.
+The Owner runtime accepts the authorized second webhook at `POST /api/v1/owner/webhook/pasarguard`. A separate source secret protects this endpoint. Successful receipt returns HTTP 202. A missing receiver returns 503. Acknowledgement establishes intake only. The standalone FP-001 guard remains separate.
+
+The official read-only API supplies the administrator directory, opening scan and Telegram sync when configured. Never use upstream SQL. Keep replay isolated from `primary`. See [runtime wiring](../../apps/api/src/owner/main.ts) and [routes](../../apps/api/src/owner/app.ts).
 
 ## Source Identity
 Fair assigns its own `source_instance_id`. External identity is `(source_instance_id, pasarguard_user_id)` and similarly for admins. v1.0 exposes only one source, but schema remains future-ready.
@@ -23,7 +25,7 @@ Webhooks are the primary realtime input in v1.0. Receiver requirements:
 ## Batch Behavior
 Production forensics observed batches up to 50 events. Legacy Pasarjew stored the full batch repeatedly for each logical event; Fair must never repeat this pattern.
 
-Store one raw batch, then N normalized event rows referencing `batch_id` and event index.
+Store one raw batch. Child validation, duplicate occurrences and unknown actions mean the count of distinct event rows can differ from the child count. Inspect issues even when processing status is `NORMALIZED`.
 
 ## Observed Event Actions
 Production history contained:
@@ -52,7 +54,8 @@ Normalize only required fields, such as:
 - used/lifetime traffic when relevant
 - created/edit/expire timestamps when relevant
 - reset strategy
-- Next Plan billing-relevant fields when present
+- explicit on-hold duration in seconds when available
+- unverified Next Plan presence as a review condition, with normalized plan fields left null
 
 Do not persist proxy credentials or subscription secrets in normalized business tables.
 
@@ -66,7 +69,7 @@ Store a deterministic batch payload hash for detecting repeat deliveries/storage
 Processing is designed for at-least-once delivery. Reprocessing the same logical financial event must not create duplicate accounting effects. Exact key implementation is chosen from stable source fields and canonical fingerprints and is covered by contract tests.
 
 ## Ordering and Correlation
-Webhook arrival ordering cannot be assumed. Correlation is scoped to stable user identity, source-time ordering, state semantics, and the Owner-configurable correlation window (Owner-corrected default 600 seconds). Source-time window and HTTP delivery lateness are separate controls; this value must not be hard-coded into event logic.
+Webhook arrival order is unreliable. Use source chronology and stable user identity. The primary nightly classifier pairs eligible adjacent changes within 300 seconds. Historical replay accepts 1–600 seconds with a 600-second default. Neither represents receipt latency. See [classification](../DOMAIN_RULES.md#correlation-and-previous-state).
 
 ## Actor vs Billing Admin
 `by`/actor may differ from `user.admin`. Use Billing Admin for financial ownership and Actor Admin for audit. Actor may be missing, null, or an object with an explicit null ID and valid username; preserve null identity and independent username attribution. Missing Actor alone does not require human approval for otherwise valid actual resets. Automatic accounting still requires separately verified reset occurrence, final package, correlation, pricing and financial idempotency; ingestion does not post money.
@@ -75,24 +78,19 @@ Webhook arrival ordering cannot be assumed. Correlation is scoped to stable user
 Actual reset events are billable according to Domain Rules; merely configuring reset strategy is not.
 
 ## Next Plan
-Configuration is not billable. Activation/application is billable according to the resulting plan. Upstream action labeling may be imperfect, so inspect state/context rather than trusting action alone.
+Configuration alone is nonbillable. Unverified non-null plans create a review event and an intake issue. Automatic activation pricing remains unsupported. A reset action alone cannot prove application of a specific next plan. See [period blocking](../REPORTING.md).
 
 ## Delete / Auto Delete
 Deletion has no refund in v1.0. System auto-delete is audit-only for finance.
 
 ## Raw Payload Retention
-Raw payload is debugging material, not permanent business history.
-- Shadow default: 30 days.
-- Production default: 14 days.
-- Owner configurable.
-
-After retention, purge raw payload while retaining batch hash/metadata, normalized events, and financial/audit data.
+The [runtime configuration](../../packages/pasarguard/src/infrastructure/config.ts) defaults `RAW_WEBHOOK_RETENTION_DAYS` to 14. The Owner inbox does not select 30 merely because SHADOW is enabled. The historical ADR describes a different target. Expiry is calculated at receipt. Hourly cleanup clears expired encrypted material for `NORMALIZED` and `FAILED_PERMANENT` batches and retains metadata, normalized events and issues. Do not rely on raw availability for later decisions.
 
 ## Sensitive Fields
 Never log or normalize sensitive fields such as subscription URLs, VLESS/VMess identifiers when secret-bearing, Trojan/Shadowsocks passwords, Hysteria auth, WireGuard private keys, API tokens, webhook secrets, or equivalent credentials.
 
 ## Unknown Events
-Persist safely, mark unsupported/unknown, and alert/route to exception handling. Do not silently drop authenticated data because Pasarguard added a field/action.
+An unknown action produces an `UNKNOWN_ACTION` issue without a normalized event. An invalid child can produce `MISSING_REQUIRED_FIELD` or `INVALID_EVENT`. Preserve the other children. Do not silently drop authenticated data because Pasarguard added a field/action.
 
 ## Reconciliation
 Automated Pasarguard API reconciliation is **not part of v1.0**. It is planned for v1.1+ as an additional correctness safety net. v1.0 reliability relies on durable webhook ingestion, idempotent processing, observability, exceptions, and shadow-mode validation.

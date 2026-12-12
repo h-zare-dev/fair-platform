@@ -1,5 +1,7 @@
 # FP-TELEGRAM — Owner-requested delivery implementation (2026-12-01)
 
+> Historical scope followed by amendments. The [current contract](../REPORTING.md) and [Owner settings](../deployment/FP-TELEGRAM-OWNER-SETUP.md) supersede earlier private-test UI, ENV-only schedule and per-admin full-calendar assumptions.
+
 **Scope:** One Draft PR against `development`. No merge, deployment, LIVE billing,
 PasarGuard writes or automatic activation. The Owner expressly requested all six
 parts together after three nights of SHADOW observation.
@@ -51,11 +53,7 @@ crash/restart, repeated UI request, unsent historical report, zero/held days,
 month boundaries (Esfand, Shahrivar), timezone, CSRF/authorization, test-body
 exclusivity, and immutable report hashes. Never alter financial computation.
 
-**Known prerequisite:** Sparse `fair_shadow_days` includes active source/admin
-days. Weekly/monthly sending must fail closed until the existing accounting
-source can demonstrate that *every* constituent day is complete, including
-legitimate zero-activity days. The delivery layer cannot fabricate zero-charge
-SHADOW closures; this is a visible status, not a silent partial statement.
+The December 11 correction below defines source-wide date coverage. Do not synthesize missing SHADOW closures.
 
 ## Owner-approved manual-first correction (2026-12-01)
 
@@ -93,11 +91,7 @@ they individually enable it after proving delivery to one selected manager.
 
 This correction is an additive **application-only** PR; there are no new
 migrations, Docker service changes, production secrets or accounting rules.
-This Draft PR must not be approved for full weekly/monthly activation until an
-Owner-reviewed, immutable empty-day closure/coverage policy is implemented and
-tested. Do not weaken this check in the Telegram adapter to make totals look
-complete.
-
+The subsequent sparse-period implementation and regression tests replace the original empty-day prerequisite. See the [current coverage checks](../REPORTING.md).
 
 ## Persian presentation and runtime branding (2026-12-03)
 

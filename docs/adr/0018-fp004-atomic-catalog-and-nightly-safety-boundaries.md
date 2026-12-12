@@ -1,5 +1,7 @@
 # ADR 0018 — FP-004 Atomic Catalog, Jalali Validity and Nightly Safety Boundary
 
+> Phase A decision record. The [nightly resolver](../DOMAIN_RULES.md) and [Owner pricing](../fp004-owner-pricing.md) describe subsequent implementation. Financial cutover remains separate.
+
 **Status: Accepted for FP-004 Phase A implementation direction on explicit Owner go-ahead, 2026-11-20. Financial cutover and unresolved cross-day details remain NOT APPROVED.**
 
 ## Context

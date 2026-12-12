@@ -1,5 +1,7 @@
 # Owner-only staging release diagnostics
 
+> Historical Staging procedure. The [current workflow](../../.github/workflows/ci.yml) publishes images without an SSH deployment job. Do not use these instructions on production. See [Owner operations](PRODUCTION-SHADOW-INSTALL.md).
+
 > **Historical incident and diagnostic design (Nov 18–19), not current release
 > instructions.** Some fields below mention old restore evidence/backups and
 > now-reconciled journals. Current disposable Staging uses ADR 0017 **no

@@ -37,16 +37,16 @@ FP-002's approved pricing/display unit is binary GiB (1,073,741,824 bytes). Pres
 Persist UTC timestamps. Upcoming business/report calculations use validated `FAIR_TIME_ZONE` (initially `Asia/Tehran`), a tested Jalali period library and half-open `[start, end)` UTC intervals. **Owner-facing package assignment date inputs are Jalali date-only with inclusive selected end**; convert the next Jalali midnight to the exclusive stored end. Never assume a business day is exactly 86,400 seconds in every timezone.
 
 ## Correlation Settings
-Do not hard-code the correlation window. Read the Owner-configured setting with a default of 600 seconds through an appropriate configuration/application boundary. This is a source-time candidate window, never a network-delivery timeout.
+For new work do not hard-code the correlation window. The existing nightly path has a 300-second limit. Replay uses a separate setting. Read the Owner-configured setting with a default of 600 seconds through an appropriate configuration/application boundary. This is a source-time candidate window, never a network-delivery timeout.
 
 ## Errors
 Differentiate technical processing success from business resolution. Ambiguous financial state creates explicit exceptions.
 
 ## FP-003B public Owner runtime and delivery
 - Keep a separate Owner-only NestJS/Fastify runtime/module from the FP-001 production webhook bootstrap; **never** remove the existing fail-closed webhook guard or enable unauthenticated development bypass on staging.
-- Reuse existing TypeORM/PostgreSQL infrastructure and explicit migrations for Owner/session records; do not put application SQL or authentication in Next.js client components. FP-004 permits audited Owner-authenticated **synthetic pricing configuration** mutations, but no financial posting, live ingestion mutation or upstream Pasarguard write is authorized in Staging.
-- All Owner data API outputs use fixed allowlists, bounded filter/page sizes, cursor pagination and decimal-string BIGINT fields. Distinguish `source_enqueued_at`, `received_at` and persisted-row creation timestamps.
-- Docker: use multi-stage production images, non-root runtime where feasible, immutable image digests, safe health endpoints and no internal published ports. Only Caddy TCP/443 is mapped; SSH 22 is Host OpenSSH, not a Docker service. CI deploy is protected-branch staging-only and never runs for PRs.
+- Reuse existing TypeORM/PostgreSQL infrastructure and explicit migrations for Owner/session records; do not put application SQL or authentication in Next.js client components. Allow only explicitly approved writes. Keep the optional authenticated SHADOW webhook distinct from Owner session routes. Never post live debt or write upstream.
+- All Owner data API outputs use fixed allowlists, bounded filter/page sizes, cursor or bounded offset pagination and decimal-string BIGINT fields. Distinguish `source_enqueued_at`, `received_at` and persisted-row creation timestamps.
+- Docker: use multi-stage production images, non-root runtime where feasible, immutable image digests, safe health endpoints and no internal published ports. Only Caddy TCP/443 is mapped; SSH 22 is Host OpenSSH, not a Docker service. Protected publication is separate from host deployment. PRs cannot publish.
 
 ## Logging
 Structured logs; never log secrets, sensitive webhook fields, subscription URLs, proxy credentials, passwords, session cookies/IDs, or tokens.

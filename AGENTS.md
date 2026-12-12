@@ -2,7 +2,7 @@
 
 This repository is governed by explicit architecture, domain, testing, security, and workflow documentation.
 
-**Before any feature:** read [`docs/ROADMAP.md`](docs/ROADMAP.md) for the canonical feature sequence/current status and [`docs/CURRENT_STATE_AND_POLICY_2026-11-19.md`](docs/CURRENT_STATE_AND_POLICY_2026-11-19.md) for verified vs Owner-reported Staging status and the ADR 0015→0016→0017 exceptions. This index is not a substitute for `docs/DOMAIN_RULES.md` or an **explicitly Owner-approved** implementation-grade task spec. FP-003B public-HTTPS Staging was approved in October and has since been activated according to Owner evidence; FP-004 has a **synthetic** quote/editor implementation, while the revised nightly/group design is approved as direction but **not implemented**. FP-005 Create, FP-006 Baselines/Updates and FP-007 Reset/Next Plan remain future phases. Do not skip or renumber milestones.
+**Before any feature** read [the roadmap](docs/ROADMAP.md), [the dated Staging policy record](docs/CURRENT_STATE_AND_POLICY_2026-11-19.md) and the applicable approved task. FP-004 catalog and FP-005–007 SHADOW paths now exist. Next Plan activation remains unverified. Consult [delivery rules](docs/REPORTING.md) for sparse periods and distinguish actual Telegram sends from live financial posting. Preserve the existing milestone order and Owner approval requirements.
 
 ## Source of Truth Priority
 When instructions conflict, use this order unless an approved task specification explicitly says otherwise:

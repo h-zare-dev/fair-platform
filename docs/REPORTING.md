@@ -1,0 +1,46 @@
+# Statement eligibility and Telegram delivery
+
+Applies to the primary SHADOW source as of [PR 180](https://github.com/h-zare-dev/fair-platform/pull/180). See [accounting rules](DOMAIN_RULES.md) for amount calculation and [Owner controls](deployment/FP-TELEGRAM-OWNER-SETUP.md) for credentials and scheduling.
+
+## What the numbers mean
+
+The reports page aggregates confirmed bytes and Toman by period. The delivery preview counts participating billing administrators with day reports in that period. It does not count directory entries, accounts, webhook batches, message copies or calendar days. A visible total alone does not prove that the period can be sent.
+
+| Example | Result |
+| --- | --- |
+| Seven dates covered across the source, one administrator active on five | Sum that administrator’s five recorded days. Do not insert two artificial rows |
+| Seven dates covered, administrator absent for the entire week | No statement for that administrator in the bulk preview |
+| No primary close anywhere on one date | Whole weekly or monthly period incomplete, even if the date was genuinely quiet |
+| One unresolved accounting review | Hold that administrator’s affected day and aggregates containing it. Other administrators can proceed if the shared checks pass |
+| Previously held day, now fully reviewed | The delayed daily report still needs manual release. Its historical hold alone cannot block the week or month |
+| One unresolved intake issue in a normalized batch | Whole affected week or month incomplete, even with zero pending accounting reviews |
+
+## How eligibility is evaluated
+
+1. Resolve the full local period. Week start defaults to Saturday. The default week runs through Friday. Months follow Jalali boundaries. An open period cannot be sent.
+2. For weeks and months, count distinct primary dates in `fair_shadow_days` across **all** administrators, even when previewing one. Require the expected number of calendar dates.
+3. Check primary batches by **receipt time**, from period start inclusive to period end exclusive plus ten minutes. Any status other than `NORMALIZED`, or any linked `pasarguard_ingestion_issues` row with null `resolved_at`, blocks the entire period. These shared coverage checks do not run for a daily statement.
+4. Check by **source event time** within the period. A create, update, usage reset or reset by Next Plan with neither a SHADOW item nor a late-event entry blocks the affected administrator. Local evidence cannot detect a webhook that never reached Fair.
+5. Require current pending count zero and closure evidence for each included day. A historical `PENDING_REVIEW` day can qualify when its blocking items have matching review links and the count matches the original ambiguity count. Late reviews also affect current pending. Never edit the original day status to clear a hold.
+6. Evaluate recipient eligibility and delivery history. Bulk preview prioritizes review, incomplete processing, disabled recipient and missing target before primary delivery state. A bulk confirmation queues only ready rows and checks the preview token. Refresh after changes. Treat failed, queued and already sent rows separately.
+
+## Delivery clock and history
+
+- Saved schedule values override host defaults. The master switch and period switches govern automatic reports. Manual actions can send real messages even when automation is off.
+- Automatic scheduling needs the configured directory and a successful sync today or yesterday with no current sync error. The send time is an earliest start. Close and dispatch are separate loops. A five-minute gap cannot guarantee completion.
+- The scheduler considers a week or month when **yesterday was its last day**. The end must meet the master and period activation dates and the stored `PERIOD_CUTOVER.firstEnd`. A first enabled tick before send time sets that boundary to yesterday, otherwise to today. Earlier activity in an eligible period is included. Missed historical windows require manual preview and confirmation.
+- The stored report body is reused for resend. Delivery attempts are separate from accounting. A successful primary delivery can coexist with a failed management copy. `SENT` means Telegram accepted the message. A lost acknowledgement can cause duplicate delivery.
+- A report uses the manual destination first, then the synced chat. With neither, a configured management group can be the sole destination even when copies are off. With an administrator destination, an enabled copy goes only to a distinct management chat. A scoped resend needs an eligible target for that role. `NO_DELIVERY_DESTINATION` can therefore occur even with a valid administrator channel.
+- A direct custom message uses the active administrator’s explicit chat, group or channel. A broadcast deduplicates active destinations and binds confirmation to text and recipients. Neither adds a management copy or implicit fallback.
+
+## Diagnosing a blocked batch
+
+If every participant is incomplete, inspect distinct source dates, batch statuses and open intake issues before changing any recipient. If only a subset is blocked, inspect unaccounted source events, pending reviews, late arrivals and delivery history for those administrators. Review the selected date range and destination roles before confirming once. Refresh history after queueing.
+
+A non-null, unverified Next Plan can leave an intake issue after a zero-Toman accounting decision. The decision resolves the financial question only. There is no automatic link that acknowledges the intake issue. Preserve evidence and escalate for a separately reviewed, event-specific disposition. Never bulk-clear issues, change source statuses or fabricate missing days to release reports.
+
+## Implementation and regression evidence
+
+- [Period and destination functions](../apps/api/src/owner/application/telegram-report.ts)
+- [Coverage, statement creation, bulk preview, automatic scheduling and dispatch](../apps/api/src/owner/infrastructure/telegram-reporting.ts)
+- [Sparse periods](../tests/integration/telegram-sparse-period.test.ts), [manual activation](../tests/integration/telegram-manual-activation.test.ts) and [announcements](../tests/integration/telegram-broadcast.test.ts)

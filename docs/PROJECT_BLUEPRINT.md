@@ -1,43 +1,32 @@
 # Fair Platform — Project Blueprint
 
-## Vision
-Fair Platform is a production-focused modular platform for Pasarguard accounting, pricing, reporting, automation, and future sales services. v1.0 replaces the legacy Pasarjew accounting/reporting bot while keeping module boundaries extraction-ready for future services.
+## Purpose
 
-## Goals
-- Correct, auditable money-first accounting.
-- Durable webhook ingestion with PostgreSQL as source of truth.
-- Explicit pricing/accounting rules with no silent guesses.
-- UTC persistence with future Jalali reporting in configurable `FAIR_TIME_ZONE` (initially `Asia/Tehran`).
-- Owner-controlled pricing, schedules, exceptions, integrations, and retention.
-- Reliable Telegram/CSV reporting with resend/regenerate support.
-- Bounded, auditable operational data; **synthetic Staging currently has no automatic backup by Owner exception (ADR 0017)**. Production financial recovery requirements require independent approval.
-- Strong automated testing of critical financial behavior.
+Fair Platform gives a single Owner an auditable view of PasarGuard activity, pricing and statements. The current service calculates in SHADOW. Telegram dispatch is independently enabled and can reach real recipients. Replacing legacy financial settlement remains a separate decision.
 
-## Non-Goals for v1.0
-- Multi-Pasarguard management UI.
-- Full event sourcing.
-- Unlimited-plan billing.
-- Refunds for update-only decreases.
-- Customer/sales platform features.
-- Admin self-service dashboard/preferences.
-- Pasarguard API reconciliation. Reconciliation is deferred to v1.1+.
+## Current product
 
-## v1.0 Scope
-- One Pasarguard source.
-- Webhook batch ingestion and durable PostgreSQL inbox/outbox processing.
-- Normalized events and immutable accounting transactions.
-- Create, increase, decrease, reset, reset+update, automatic reset, Next Plan, delete, auto-delete, and admin-transfer semantics.
-- Revised target pricing: stable atomic `(GiB bytes, duration days)` packages, local groups with at most one group per admin, direct admin exceptions above group pricing, date-only effective **assignments** and no system-default tariff. Old FP-004 pricing modes remain in the synthetic code until replacement.
-- Owner panel for pricing, settings, reports, exceptions, and audit views.
-- Daily, weekly, monthly Telegram reports and CSV generation.
-- Immutable finalized daily reports; resend the same stored report, never silently regenerate/reprice historical amounts. Any later adjustment requires a separately authorized, auditable transaction.
-- Shadow-mode comparison with Pasarjew before cutover.
+| User question | Where to look |
+| --- | --- |
+| Did the webhook arrive and normalize? | Owner dashboard, event history, receipt errors and the [wire contract](integrations/PASARGUARD_WEBHOOK_WIRE_CONTRACT.md) |
+| Which tariff applies? | Settings, local group history, atomic packages and [direct or group pricing](fp004-owner-pricing.md) |
+| What did a manager sell? | Confirmed GiB and integer Toman by day, week or month, with transaction detail |
+| Why is a day held? | Accounting ambiguities, late evidence and linked review decisions |
+| Can a report go out? | [Period preview and destination history](REPORTING.md), including primary and management delivery |
+| What is still planned? | [Canonical roadmap](ROADMAP.md) |
 
-## Current phased roadmap
+## Scope boundaries
 
-The **authoritative feature sequence, status and release gates** are maintained in [`ROADMAP.md`](ROADMAP.md), with verified/observed deployment state in [the Nov 19 current-status record](CURRENT_STATE_AND_POLICY_2026-11-19.md). FP-003B public HTTPS Owner-only Staging was Owner-approved and has been deployed according to Owner evidence; FP-003C phase-one delivery is merged. FP-004 already contains a **synthetic-only** pricing engine/Owner editor. Its revised local-group and nightly design is Owner-approved but still requires phased implementation; FP-005 first user-create SHADOW accounting, FP-006 baselines/updates, FP-007 resets/renewals and actual daily/Telegram reporting follow their separately approved specifications.
+One primary PasarGuard source, official API and webhook only. Keep replay evidence separate. No upstream database access, account provisioning, unlimited-plan pricing, automatic refund on a standalone decrease, live debt posting, CSV delivery or administrator self-service. Never migrate legacy debt by importing a baseline.
 
-FP-003B is **not** the full v1.0 Owner accounting UI. Its persistent synthetic database is separate from FP-003A disposable replay. `packages/pricing` now implements synthetic quoting, but FP-002 does not classify webhook operations or post live charges. `packages/calendar`, shared/contracts and actual Telegram reporting remain incomplete. See the [FP-003B implementation](tasks/FP-003B-operational-dashboard.md), [nightly design](tasks/FP-ACCOUNTING-NIGHTLY-SETTLEMENT-DRAFT.md) and [Staging runbook](deployment/FP-003B-staging-runbook.md).
+## Owner panel navigation
+
+- [Dashboard](../apps/web/components/dashboard.tsx) filters activity by time and action. History defaults to 25 events per page and supports 10, 25, 50 and 100. Batch counts, distinct events and repeated occurrences measure different things.
+- [Accounting ambiguities](../apps/web/components/accounting-ambiguities.tsx) groups investigation around the original administrator and business date. Check account identity and related operations before selecting events. Review and delivery are separate actions.
+- [Reports](../apps/web/components/webhook-reports.tsx) show totals and transaction detail. Use the [delivery preview](../apps/web/components/telegram-report-delivery.tsx) to distinguish ready, incomplete and already sent statements.
+- [Telegram settings](../apps/web/components/telegram-settings.tsx) control sync, schedules, recipient overrides and messages. A successful connection test does not prove that the bot can post to every chat.
+
+## Future directions
 
 ### v1.1+
 - Pasarguard state reconciliation and integrity tooling.
@@ -51,18 +40,16 @@ FP-003B is **not** the full v1.0 Owner accounting UI. Its persistent synthetic d
 
 ## Roles
 ### Owner
-Controls pricing, schedules, retention, integrations, exceptions, and global settings. In v1.0, report schedules and correlation settings are Owner-only.
 
-### Pasarguard Admin
-Receives reports according to billing ownership. No self-service settings in v1.0.
+Manages credentials through controlled host procedures, runs the panel, chooses tariffs, resolves ambiguities and controls schedules and recipients. Only the human Owner authorizes deployment and cutover.
 
-## Technology
-Node.js 24 LTS, TypeScript, NestJS 12, Next.js 16, TypeORM, PostgreSQL 17, Redis only for ephemeral concerns, pnpm, Zod, Vitest, Testcontainers, Supertest, Stryker, Docker/Compose, GitHub Actions, Prometheus/Grafana.
+### Billing administrator
 
-## Deployment
-**FP-003B STAGING** is an independently isolated public Docker deployment on a *separate* VPS at `https://panel.fairisfair.ir`: Caddy HTTPS/TLS-ALPN-01 via Cloudflare DNS-only, Owner-authenticated Next.js/NestJS API, PostgreSQL 17 with synthetic-only persistent data, and reviewed GitHub Actions→GHCR→SSH post-merge auto-delivery. The Owner reports successful Persian dashboard activation. Public web ingress is TCP/443; host SSH uses the **accepted staging-only root-password bootstrap exception** (ADR 0016), **not** a verified key-only policy. No automatic staging backups/restores are configured (ADR 0017). Internal app containers publish no ports; no Pasarguard production integration or live billing is authorized.
+Receives statements according to billing ownership. The actor who performed a change can be different. No administrator login is required for delivery.
 
-**Later v1.0 production** remains separately planned for an isolated stack on/near the Pasarguard VPS, with separate PostgreSQL and HAProxy routing review. Fair never reads or writes Pasarguard database tables directly. It is not activated by FP-003B.
+## Technology and operations
+
+See the [repository overview](../README.md), [runtime architecture](ARCHITECTURE.md), [security policy](SECURITY_POLICY.md) and [release guide](deployment/PRODUCTION-SHADOW-INSTALL.md). Staging exceptions never apply to production recovery.
 
 ## Shadow Mode
 Fair and Pasarjew run side-by-side for at least 7–14 days and longer if needed. Compare events, accounting totals, traffic, money, admin totals, reports, and exceptions. Historical Pasarjew financial data is not migrated into the Fair ledger.
@@ -71,6 +58,6 @@ Fair and Pasarjew run side-by-side for at least 7–14 days and longer if needed
 - No silent financial ambiguity.
 - Idempotent reprocessing.
 - Bounded raw webhook storage.
-- Reports reproducible from accounting transactions.
+- SHADOW totals traceable to stored items and linked decisions.
 - Explicitly tested financial recovery policy before any future production cutover; **disposable synthetic Staging intentionally has no automatic backup/restore**.
 - Critical accounting behavior protected by automated tests.

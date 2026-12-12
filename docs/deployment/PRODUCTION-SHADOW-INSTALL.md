@@ -1,10 +1,14 @@
-# Production host candidate — Owner-controlled installation (optional SHADOW)
+# Production SHADOW operations
 
-**Status:** Owner-controlled host installation tools. The previous Test-Bot
-panel at `panel.fairisfair.ir` must remain untouched. CI does not attest the
-production host.
-No live financial billing or production CD is authorized. Review the commit
-and await all four `development` images and CI before installing a new release.
+The Owner controls adoption. [CI](../../.github/workflows/ci.yml) publishes four runtime images and a deployment bundle to GHCR following the verified merge and image checks. No host automatically adopts a release. SHADOW statements and actual Telegram messages can coexist. This does not authorize financial settlement.
+
+| Channel | Publication |
+| --- | --- |
+| `dev` | Eligible development tip |
+| `latest` | Eligible main tip |
+| `vX.Y.Z` | Version from VERSION on main. A released tag cannot move to another commit |
+
+The bootstrap accepts the channel as a second argument to install or update. Otherwise it prompts with the stored channel or latest. Check the displayed candidate SHA and pinned digests. A channel name alone does not identify a deployment.
 
 ## One installer for first installation, safe updates and hostname changes
 
@@ -15,14 +19,14 @@ Without an argument it shows a menu on existing installations. Download and
 inspect it before executing:
 
 ```bash
-curl -fsSLo /root/fair-platform-install.sh https://github.com/h-zare-dev/fair-platform/releases/latest/download/bootstrap.sh && bash /root/fair-platform-install.sh
+curl -fsSLo /root/fair-platform-install.sh https://github.com/h-zare-dev/fair-platform/releases/latest/download/bootstrap.sh
 ```
 
 For explicit actions (after the script has been downloaded):
 
 ```bash
 bash /root/fair-platform-install.sh install  # Only a completely new host
-bash /root/fair-platform-install.sh update   # Existing installation; preserve database
+bash /root/fair-platform-install.sh update   # Existing installation, confirm channel
 bash /root/fair-platform-install.sh host     # Change configured DNS name, IPv4 or localhost
 ```
 
@@ -47,10 +51,10 @@ pins and attempts application rollback if the new containers fail health checks.
 Owner credentials, optional directory config and all database contents persist;
 no Owner re-bootstrap or Shadow activation is performed.
 
-The update deliberately refuses a release changing PostgreSQL, database
-migrations/connection setup or runtime SQL grants. Such a release requires a
-separately reviewed forward-migration/restore plan; pretending app rollback
-could undo SQL changes would be unsafe. The update is not unattended CD.
+The updater refuses PostgreSQL changes and unknown protected schema, connection or grant changes. [Bundle verification](../../scripts/production/bundle-check.py) and [upgrade](../../scripts/production/upgrade.sh) allow specific predecessor transitions for GiB review, Telegram reports, messages or schedule. Each needs its own confirmation after the local dump. An application rollback cannot reverse a migration.
+
+The active bundle pointer is `/etc/fair-production/active-bundle`. Versioned files live under `/opt/fair-production-releases`. Legacy installations may still use `/opt/fair-platform`. Keep active and rollback files intact. Do not edit signed-off Compose files or delete an old checkout based on age. The updater preserves the validated legacy close time in `shadow-schedule.env`. Saved panel clocks take precedence. The [Telegram overlay](FP-TELEGRAM-OWNER-SETUP.md) has separate settings and credentials.
+
 An initial update of the old `292cc3d3...` release can set `site.env` via a
 single hostname/IP prompt. Subsequent updates reuse it without asking again.
 The directory config remains in `/etc/fair-production/directory.env`.
@@ -62,7 +66,7 @@ Preserve Test-Bot, its private archive and identity imports. If GHCR requires
 authentication, perform private `docker login ghcr.io` with a read-only token.
 `resolve-release.sh` checks image source/revision and immutable digests;
 `install.sh` refuses existing volumes, occupied port 443 or partial installs.
-SHADOW defaults to OFF. Real billing, Telegram delivery and synthetic seeding stay disabled during the pilot.
+SHADOW defaults off on new installs. Never infer the persisted Telegram switch from an upgrade prompt.
 
 ### Hostnames and IP addresses are configuration, not code
 
@@ -146,15 +150,8 @@ verified off-host copy/restore. DB-changing releases require separate Owner
 approval and an explicit forward-only migration plan. Never borrow Staging's
 no-backup/privileged-password SSH and auto-deploy exceptions.
 
-The historical 122-day SHADOW archive and private identity data remain on
-Test-Bot: the fresh database **does not** contain them. Re-import/transfer needs
-a distinct, verified migration plan that preserves HMAC identity continuity,
-source identifiers and accounting history; never copy `identity-hmac.key`
-unreviewed. The old host must not be destroyed until this is reconciled.
+## Post-update verification
 
-**Production readiness verdict:** Owner UI + isolated PostgreSQL and HTTPS can
-be rehearsed using this deployment, subject to host tests. **Financial/live
-production is not ready:** the seven-day authenticated second-webhook SHADOW
-comparison, reliable opening baseline and Update/Reset verification, ambiguity
-resolution, off-host restore evidence, production release/rollback controls,
-and explicit Owner authorization for settlement/Telegram are still required.
+Verify the active SHA, service health, unchanged PostgreSQL container and volume, and expected migration history. Compare the same closed dates, totals, reviews and delivery history. Check effective clocks, period switches, sync and preview before any manual send. Do not reinitialize an existing baseline. Historical imports require separate provenance and identity continuity checks. Never assume a fresh installation includes an archive.
+
+A successful update does not establish financial cutover readiness. Require parallel comparison, reconciliation, independent restore evidence and explicit Owner authorization before changing that boundary.

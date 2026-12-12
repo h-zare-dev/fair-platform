@@ -1,5 +1,7 @@
 # One-time Ubuntu 26.04 test VPS bootstrap through GitHub Actions
 
+> Historical Staging procedure. The [current workflow](../../.github/workflows/ci.yml) publishes images without an SSH deployment job. Do not use these instructions on production. See [Owner operations](PRODUCTION-SHADOW-INSTALL.md).
+
 This is a **manual GitHub Actions workflow**, not the normal automatic deployment on pushes to `development`. It installs Docker, Compose and UFW, starts the existing pinned/published Caddy/Web/Owner API/PostgreSQL images, applies additive database migrations and runtime grants, and verifies public HTTPS. It **does not** create an Owner, seed events, connect to Pasarguard, change Cloudflare, or activate normal delivery.
 
 ## GitHub Secrets

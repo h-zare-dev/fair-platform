@@ -47,10 +47,11 @@ Evidence: historical, user-provided, production-derived `webhook_events.raw_payl
 | `event.user.used_traffic` | integer in bytes | Used traffic |
 | `event.user.lifetime_used_traffic` | integer in bytes | Lifetime used traffic |
 | `event.user.data_limit_reset_strategy` | string | Nullable normalized reset strategy if absent; `no_reset` observed |
-| `event.user.created_at` | UTC datetime string | Source user creation time, if required later; not event chronology |
-| `event.user.expire` | UTC datetime string | Source user expiry time, if required later |
+| `event.user.created_at` | UTC datetime string | Persist as `source_user_created_at` when supplied. Separate from event chronology |
+| `event.user.expire` | UTC datetime string | Persist as `source_user_expire_at` when supplied. May be null for on-hold users |
 | `event.user.edit_at` | datetime string or null | Optional source edit time |
-| `event.user.next_plan` | null in inspected records | Map both normalized next-plan columns to null **only for source null/absent**; non-null object requires verified mapping |
+| `event.user.on_hold_expire_duration` | optional nullable integer | Preserve seconds as `on_hold_expire_duration_seconds` |
+| `event.user.next_plan` | null in original excerpts | Both normalized plan columns remain null. Non-null input raises an issue and flags the event |
 | `event.by` | object, null or absent | Optional Actor metadata, independent of Billing Admin |
 | `event.by.id` | integer or explicit null (if object) | Actor admin ID; preserve SQL NULL for explicit null |
 | `event.by.username` | string (if object) | Actor admin username; null when `by` is null |
@@ -72,8 +73,8 @@ Evidence: historical, user-provided, production-derived `webhook_events.raw_payl
 - `source_enqueued_at <- UTC(event.enqueued_at seconds)`
 - `source_send_at <- UTC(event.send_at seconds)` when present and valid, otherwise null only if optional per accepted contract
 - `reset_strategy <- event.user.data_limit_reset_strategy ?? null`
-- `next_plan_data_limit_bytes` and `next_plan_expire` are null when `user.next_plan` is null/absent; **do not map non-null next-plan objects without new evidence**.
-- `source_instance_id`, `batch_id`, and `batch_index` come from application/receipt context; they are **not** fields in observed source events.
+- Preserve source-user creation, expiration and edit timestamps separately from event time.
+- The [normalizer](../../packages/pasarguard/src/normalization/normalize.ts) sets both Next Plan columns to null. For an otherwise valid non-null plan input it also returns `NEEDS_REVIEW` and `INVALID_EVENT`. An accepted batch can therefore contain both an event and an open issue at the same index. See [delivery impact](../REPORTING.md).
 
 Treat any missing required identity/financial projection field, unsafe numeric value, or invalid timestamp as an **invalid child event** with safe issue metadata, not an invented zero/null/default. Preserve sibling events. A non-null next-plan object with unverified shape must be flagged for review without silently computing its billing effect; do not leak the raw object to normalized tables.
 

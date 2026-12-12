@@ -1,6 +1,6 @@
 # Domain and Accounting Rules
 
-This document is the authoritative source for v1.0 business/accounting semantics. Agents and implementation code must not reinterpret these rules. **Status distinction:** existing FP-002 ledger and FP-004 quote engine have *not* yet implemented the later, Owner-approved 2026-11-19 nightly/group rules below. Those rules supersede the **target** of old immediate financial posting/system-default/version-heavy UI, but require future milestone-specific implementation approval and safe forward-only migrations. See [current-state record](CURRENT_STATE_AND_POLICY_2026-11-19.md) and [approved design](tasks/FP-ACCOUNTING-NIGHTLY-SETTLEMENT-DRAFT.md).
+These are the business rules and their current SHADOW implementation boundaries on `development` at `adac331`. A target marked as pending remains a requirement for future financial cutover. Documenting a runtime limitation does not approve it as live policy. See [roadmap](ROADMAP.md) and [original nightly design](tasks/FP-ACCOUNTING-NIGHTLY-SETTLEMENT-DRAFT.md).
 
 ## Terminology
 - **CHARGE**: increases the amount owed by a Pasarguard admin.
@@ -21,54 +21,39 @@ This document is the authoritative source for v1.0 business/accounting semantics
 - UI/report presentation must use **GiB (گیگابایت) only**, never TB; persist exact source bytes without premature rounding.
 - FP-002's currently approved billing/display basis is **1 GiB = 1,073,741,824 bytes**. Quantities may be fractional GiB; preserve integer bytes without whole-GiB rounding. This supersedes an earlier decimal-GB proposal.
 
-## Pricing Modes
-### Per-GB
-Bill the billable traffic delta using the configured rate.
+## Nightly pricing and business dates
 
-### Fixed
-Existing FP-004 synthetic quote lookup is exact by bytes only. The **approved future fixed-package billing contract** matches an atomic fixed package by **exact `(package_bytes, duration_days)`**, independent of whether a Pasarguard Template was used. Unknown required duration or an unmatched manual 50-GiB/25-day **fixed-package** entry is an accounting exception, not a guess. In an explicitly chosen per-GiB-only rule the verified charge is byte-based rather than a guessed fixed-duration package.
-
-### Mixed
-The **historical FP-004 synthetic-only engine** tries a fixed byte-count lookup first and falls back to per-GiB **inside the selected rule only**. The newly approved target uses **either fixed packages or per-GiB for a group's applicable period**, not mixed fallback between price tiers. Do not interpret the old engine as authorized nightly biller.
-
-### Pricing Precedence — approved future accounting
-1. **Direct Billing Admin exception**, where explicitly assigned.
-2. **The Billing Admin's one Fair-local group** and that group's applicable packages or per-GiB rate.
-3. **No system default tariff.** Missing pricing must become an exception.
-
-The preexisting FP-004 quote-only engine still has `ADMIN_OVERRIDE > ASSIGNED_PLAN > DEFAULT_PLAN` until the new system is implemented. No new financial posting may reuse that legacy fallback. Packages are reusable, price-locked after assignment, copied instead of version-edited, and carry **no validity dates**. Only admin/group **assignments** carry optional Jalali start/end dates; selected end is **inclusive**, internally UTC half-open. The start cannot be edited after assignment; changing the end cannot reprice finalized or frozen pending dates. Store exact pricing provenance in financial records.
-
-## Local groups and accounting day (Owner-approved 2026-11-19; not implemented)
-- Groups belong to Fair Platform only; Pasarguard's group/inbound hierarchy is not imported. An admin is in **at most one** local group at a time. The UI only adds, removes or transfers an admin; separate append-only membership history records entered/left timestamps and actors, without editable membership date controls.
-- **The admin's local group at the end of the business day** determines the tariff for *all* that admin's billable operations of that day. A mistaken morning group corrected before local midnight is not used. A real intra-day transfer also changes the whole day's group tariff; this deliberate consequence is visible in membership history. Preserve the end-of-day context so a late nightly job or a two-day exception delay cannot accidentally use today's group for yesterday.
-- The business date is Jalali in configurable `FAIR_TIME_ZONE` (initially `Asia/Tehran`), with local midnight `[start,end)` stored as UTC instants. Calendar day length must not be hardcoded as 24h. Settlement runtime, default lateness allowance ~10 minutes and timezone are independently configurable.
-- **Do not calculate a financial price or post a ledger charge during the day.** Ingest and normalize source events immediately and idempotently, but perform operation classification, correction/correlation and pricing only at the **nightly** settlement for each `(source, Billing Admin, local date)`.
-- If a day has a financially blocking exception, **hold only that admin/day's report**. Other days for the same admin, and other admins, may finalize and send normally. On resolution, use the original day's frozen context; finalize and send the delayed daily report separately. Weekly/monthly totals wait until every constituent day is finalized and sum only **immutable daily ledger amounts**; never reprice delivered or finalized results.
+- Use the event’s source time in `FAIR_TIME_ZONE` (default `Asia/Tehran`). Compute the Jalali day between successive local midnights as UTC instants in a half-open interval. Do not assume 24 hours.
+- Group membership is local to Fair. At most one group applies at a time. Use membership immediately before the closing midnight for the whole day, preserving historical transfers. The actor does not select the tariff.
+- Select assignments created and effective before closing midnight that last through that boundary. A selected end date includes that date. Prefer eligible direct billing-admin assignments over eligible group assignments. Missing rules require review. Multiple matches in the winning tier produce `PRICING_CONFIG_CONFLICT`.
+- Fixed pricing requires exact bytes and duration. Positive on-hold seconds must represent whole days, at most 36,500 for a fixed match. Missing absolute expiry alone does not mean missing duration. A narrow active-create exception recognizes 536,870,912 bytes with no on-hold duration, enqueue within zero to one second of creation and expiry 172,799–172,801 seconds from creation as two days. Never generalize this to arbitrary expiry dates.
+- Per-GiB pricing uses `ceil(bytes × rate / 1073741824)` even when duration is unknown. A review flag or ambiguous operation still needs evidence. No nightly mixed fallback or system default applies. See [worked examples](fp004-owner-pricing.md).
+- Receipt and normalization do not post charges. The nightly close waits until at least ten minutes after the next local midnight. A late event for an already closed day is recorded separately. An opening baseline creates no debt. The first primary SHADOW day or a recorded financial cutover locks baseline restart/reseed.
 
 ## Missing Pricing
 Never assume zero and never guess. Create `PRICING_MISSING` and route it to Accounting Exceptions.
 
 ## Unlimited
-Unsupported in v1.0. Unexpected unlimited state creates `UNEXPECTED_UNLIMITED`; no automatic 100GB fallback exists.
+Unsupported in v1.0. Unexpected unlimited state creates `UNEXPECTED_UNLIMITED`; no automatic 100 GiB fallback exists.
 
 ## Create
 ### Active
-Create a full-package **billable operation**; determine and post its price **at nightly settlement**, not immediately at webhook receipt. Verified same-day corrections are reconciled before posting. Never silently waive a genuine additional sale.
+Create a full-package **billable operation**; calculate its SHADOW amount **at nightly settlement**, not immediately at webhook receipt. Conflicting same-day create/delete evidence requires review. Never silently waive a genuine additional sale.
 
 ### On Hold
-Create a full-package **billable operation**; determine and post its price **at nightly settlement**. On-hold versus active does not by itself change what is billable.
+Create a full-package **billable operation**; calculate its SHADOW amount **at nightly settlement**. On-hold versus active does not by itself change what is billable.
 
 ## Update-Only Increase
 Charge only the positive data-limit increase.
 
-Example: `50GB → 100GB` means a billable increase of 50GB.
+Example: `50 GiB → 100 GiB` means a billable increase of 50 GiB.
 
-For fixed pricing, the increase itself is priced as a package. If the delta package is missing, create `PRICING_MISSING`. In mixed mode, missing fixed delta falls back to per-GB.
+For fixed pricing the increase itself must match an exact package. Missing required duration produces `MISSING_DURATION`. Missing pricing with known duration produces `PRICING_MISSING`.
 
 ## Update-Only Decrease
 No refund in v1.0.
 
-Example: `100GB → 50GB` without reset has financial effect `0`.
+Example: `100 GiB → 50 GiB` without reset has financial effect `0`.
 
 ## Manual Usage Reset
 A usage reset with no package change charges the full current package again.
@@ -77,8 +62,8 @@ A usage reset with no package change charges the full current package again.
 Correlate into **one renewal transaction** whose billable traffic is the final package.
 
 Examples:
-- `100GB + RESET + UPDATE→50GB` → one renewal, billable 50GB.
-- `50GB + RESET + UPDATE→100GB` → one renewal, billable 100GB.
+- `100 GiB + RESET + UPDATE→50 GiB` → one renewal, billable 50 GiB.
+- `50 GiB + RESET + UPDATE→100 GiB` → one renewal, billable 100 GiB.
 
 Do not represent these as separate charge/refund transactions.
 
@@ -88,9 +73,8 @@ Configuring `data_limit_reset_strategy` does not itself create a charge. When th
 A real monthly/automatic reset may have missing/null human Actor identity. Actor absence alone must not discard a valid event or force individual manual approval; the Billing Admin remains the debtor. Actual operation, final package, correlation, pricing and financial idempotency still must be verified.
 
 ## Next Plan
-Defining a Next Plan does not create a charge. When Next Plan actually activates and Pasarguard applies/reset to the resulting plan, charge that resulting package.
 
-Do not infer activation or resulting-package values from unverified non-null `next_plan` fields or an action label alone. Verified normal activations should be charged automatically without per-event Owner approval.
+Configuration alone creates no charge. The target is to price a proven activation once at its resulting package. **Automatic activation pricing is not implemented.** A non-null unverified object can produce `INVALID_EVENT` and `NEEDS_REVIEW`. The nightly classifier holds `data_reset_by_next` as `NEXT_PLAN_NEEDS_VERIFICATION`. Do not infer price or activation from an action name. An accounting decision does not close an intake issue.
 
 ## Delete
 No refund merely because an account was deleted; preserve the audit event. **Before nightly finality**, a Create/Delete/Recreate sequence may be treated as a correction **only when verified stable identity and source semantics prove it**, otherwise raise `AMBIGUOUS_CORRECTION` for review. Deletion alone cannot silently cancel a genuine charge. Once finalized, never mutate historical ledger/report amounts.
@@ -104,53 +88,31 @@ Historical accounting transactions remain with the **Pasarguard Billing Admin** 
 ## Actor vs Billing Admin
 Store both concepts separately when available. The actor may be Owner/operator while the financial debtor is the user's Billing Admin.
 
-## Correlation
-- Use stable user identity, not username alone.
-- Use source event timestamps (`enqueued_at` or equivalent), not HTTP receive time.
-- Correlation must be order-independent and state-aware.
-- Default correlation window: **600 seconds** (Owner correction 2026-11-23;
-  1–600 seconds configurable). This bounds source-event candidates, **not**
-  HTTP/webhook delivery latency or the nightly accounting cutoff.
-- The correlation window is an **Owner-configurable setting**, not a hard-coded constant.
-- Time proximity alone never proves one operation. For the approved read-only
-  FP-006/007 archive preview, use consecutive source-timeline alternating
-  Update/Reset chains and distinct adjacent pairs even when the same account
-  has multiple renewals that day; unmatched odd/non-alternating chains fail
-  closed. A Reset carrying the verified *old* duration may be followed by an
-  Update carrying the *new* duration: charge once at the final exact package
-  if that transition is proven. See the 2026-11-23 task spec; this is **not**
-  authorization to post financial charges or activate nightly settlement.
-- Beyond the configured window, do not auto-correlate; create `AMBIGUOUS_CORRELATION` if necessary.
-- A generic zero-delta update must not be paired as a package change merely because it is close in time to a reset.
+## Correlation and previous state
 
-## Repeated Update-Only Changes
-Each positive increase is independently billable. Update-only decreases remain non-refundable in v1.0.
+Group by source, billing administrator, business date and stable external user ID. Within that scope order by source timestamp and event ID. The [nightly path](../apps/api/src/owner/infrastructure/nightly-shadow.ts) and historical replay have different limits.
 
-## Missing Previous State
-Missing previous state must never silently become `delta=0`. Create `PREVIOUS_STATE_MISSING` / Accounting Exception unless the event is otherwise deterministically interpretable.
+| Nightly evidence | Current SHADOW result |
+| --- | --- |
+| One ready usage reset | Price the current full volume |
+| One ready update, reliable previous limit from prior evidence or eligible opening baseline | Price only a positive delta. Record no charge for unchanged or decreased limits |
+| Missing prior state or unsafe update | Hold for review, typically `AMBIGUOUS_CORRELATION`. Never use zero as the previous limit |
+| Exactly one update and one reset, adjacent in the selected event sequence, both ready, at most 300 seconds apart in either order | Use the update’s final volume once and mark the reset `RENEWAL_EVIDENCE` on successful classification |
+| More changes, same action twice, intervening evidence or gap over 300 seconds | Do not automatically pair. Review affected changes |
+| Same-day create with another create or delete for that identity | Check for `AMBIGUOUS_CORRECTION` |
 
-## Accounting Exceptions
-At minimum:
-- `PRICING_MISSING`
-- `UNEXPECTED_UNLIMITED`
-- `PREVIOUS_STATE_MISSING`
-- `AMBIGUOUS_CORRELATION`
-- `UNKNOWN_WEBHOOK_EVENT`
+For a pair, prefer the update duration. Use reset duration as fallback only for equal limits. Conflicting known durations require review unless both resolve to the same per-GiB assignment. The reset evidence and `UNCHANGED_OR_DECREASED` are nonblocking. Multiple independently proven increases remain billable in principle, but the current nightly classifier holds multiple changes rather than charging them blindly.
 
-v1.1+ may add reconciliation-specific exceptions.
+The configurable 1–600 second window (default 600) and optional deletion credit belong to historical replay in the Owner runtime. They do not change nightly pairing or refund deletions on the primary path. The ten-minute receipt grace is separate. Cross-day pairs and unsupported operations must not be silently treated as verified renewals.
 
-For nightly billing also require typed, audited cases for missing verified package duration, ambiguous correction, overlapping pricing assignment, and late-after-finalized events. Do not silently price zero. The existing `accounting_exceptions.status='OPEN'` database constraint requires a future forward-only migration to support reviewed resolutions; this text is **not** evidence it is implemented.
+## Decisions and historical integrity
 
-## Ledger
-Financial transactions and finalized daily report snapshots are **immutable**. New charges are posted only at the nightly admin/date close, atomically with exact source-event linkage, pricing context, daily total and outbox obligation. Corrections to an already finalized period require **separate explicit, Owner-approved adjustment accounting** rather than rewriting/deleting historical financial records; that adjustment workflow is **not yet authorized/implemented**.
+- SHADOW stores the original close and item evidence. Blocking items and late arrivals can be resolved by linked review records. One decision for one account and day can cover multiple events. Count the decision once. Fixed package, eligible volume rate and explicit no-effect decisions are distinct.
+- Current pending and amounts come from `fair_shadow_day_reports`. A zero-Toman review may coexist with original `PENDING_REVIEW` or `NEEDS_REVIEW` evidence. Neither a financial review nor a successful delivery certifies raw webhook completeness.
+- Financial transactions and finalized snapshots must remain immutable. A future live posting flow requires atomic linkage, pricing provenance and an audited adjustment path. Reviewing SHADOW evidence does not authorize rewriting the ledger, repricing history, or activating settlement.
 
-## Reporting Source
-Daily reports originate from the **stored, finalized accounting transactions and immutable daily snapshots**, never raw webhooks. Weekly/monthly reports aggregate only those finalized per-day financial amounts for their Jalali periods; an unresolved date blocks only the aggregate(s) that include it. A later daily report may be sent even while an earlier daily report is held. No recalculation of amounts based on current groups or rates.
+## Reporting source
 
-**Telegram-specific Owner direction (2026-12-01):** Each immutable report text
-shows both exact-byte-derived GiB and integer Toman plus counts grouped by
-package volume, without a CSV attachment. A Telegram `SENT` result is a
-transport acknowledgement, **not** ledger finalization or proof of reading;
-manual resend reuses the historical report snapshot. Absent days are not
-automatically financial zeroes: sparse SHADOW closure history must be given an
-approved empty-day finalization rule before guaranteed weekly/monthly totals.
+Use daily SHADOW projections and linked decisions. Sum recorded days for each participating administrator without rerating. One unresolved accounting day holds the affected administrator’s aggregates. Source-wide missing dates, unfinished batches and unresolved intake issues have a wider effect. A historical hold alone cannot block a resolved period. An already held daily statement requires manual release.
+
+[Statement eligibility and delivery](REPORTING.md) defines the precise weekly/monthly gates, automatic activation boundary, routing and resend behavior. Telegram statements contain Toman, GiB and volume counts without CSV. Stored message bodies are reused for resend.

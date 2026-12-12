@@ -1,5 +1,7 @@
 # FP-004 first Staging release: one-time config/schema approval
 
+> Historical Staging procedure. The [current workflow](../../.github/workflows/ci.yml) publishes images without an SSH deployment job. Do not use these instructions on production. See [Owner operations](PRODUCTION-SHADOW-INSTALL.md).
+
 **Status:** operator procedure prepared; **not executed on the VPS by this PR**.
 Applies only to the existing disposable, synthetic-only Staging environment.
 Never run against production or an environment holding live billing data.

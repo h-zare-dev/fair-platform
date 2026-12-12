@@ -1,5 +1,7 @@
 # ADR 0012: Short-Lived Raw Webhook Retention
 
+> Implementation note, December 2026. The [current retention configuration](../integrations/PASARGUARD.md#raw-payload-retention) defaults to 14 days even in the Owner SHADOW runtime. The 30-day target below is not automatic.
+
 ## Context
 Legacy Pasarjew DB growth was dominated by permanent duplicated raw webhook JSON and indexing.
 

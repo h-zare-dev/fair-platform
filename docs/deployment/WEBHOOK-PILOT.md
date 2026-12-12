@@ -2,13 +2,7 @@
 
 ## Release to the existing test host
 
-After the Owner merges into protected development, CI verifies the merge,
-publishes the scanned images and deploys their digests to Staging. The webhook
-settings and dashboard changes use the existing receiver route, mounted
-webhook secret and database schema. The nightly review tables and report view require the shadow review migration approval below. Verify Deploy succeeded before opening
-Settings → Initialization to copy the address and secret. If the host has
-never provisioned the receiver, follow the original FP-005 provisioning
-procedure before adding the second destination.
+Use a separately authorized test host. Protected publication produces images without deploying them. Verify the installed SHA, migrations, webhook secret and receiver before copying credentials from Settings. For an existing installation preserve its baseline and follow the [production guide](PRODUCTION-SHADOW-INSTALL.md).
 
 ## Smoke on the existing test host
 
@@ -38,7 +32,7 @@ Compare each local date and billing admin with the legacy bot, including bytes, 
 
 ## Ambiguity decision
 
-Hold the affected admin/day. Present the contributing event IDs, source timestamps, account, package changes and eligible pairings. Where the evidence establishes one operation, the Owner records the selected IDs, reason and decision timestamp. Unresolved cases remain pending; a missing source fact must not be replaced with a guessed amount. Recompute a held day once against its original tariffs; retain the decision and publish the resulting daily, weekly and monthly totals. A review records the selected event IDs, catalog package, price, volume and decision time in one transaction.
+Hold the affected administrator/day. Inspect the account, source times, event IDs and tariffs. Record one linked decision per proven operation. Choose a package, verified GiB rate or explicit no-effect outcome. Verify the updated day projection and retain original evidence. See [pricing](../fp004-owner-pricing.md) and [period gates](../REPORTING.md).
 
 ### Seven-day parallel run
 
@@ -49,13 +43,4 @@ with a controlled account before starting the window.
 
 At night, open Accounting ambiguities to inspect confirmed bytes and Toman for
 each admin and original local day. Select ambiguous events from the same account
-and day, then choose one catalog package for the selection or mark it without
-financial effect. Review the original day's subtotal after saving. A pending day
-for one admin does not block other admins or dates. Record any discrepancy with
-the existing bot during the seven-day comparison. Telegram delivery is a later
-Owner decision.
-
-After publishing, use the protected Staging shadow review approval with
-`APPROVE_SHADOW_REVIEW_STAGE` for the additive migration, then rerun the
-protected development deployment. Verify the day report and review controls
-before starting the seven-day observation.
+and day, then choose the supported decision above. Compare each revised subtotal with the existing bot. A financial review does not release an unresolved intake issue. Activation and any test send require separate Owner control.

@@ -1,5 +1,7 @@
 # Fair Platform — current state, decisions and documentation reconciliation
 
+> Historical snapshot. Use the [roadmap](ROADMAP.md) for current delivery, catalog and SHADOW status. ADR 0016 and 0017 remain scoped to disposable Staging.
+
 **Snapshot:** 2026-11-19, based on `development` after Owner-merged PR #79
 (`568c0f58ef4213ca1be4c3fbff1a63dea59fa84e`), existing workflow/ADR
 source, PR #80, and the Owner's report that the Persian synthetic Staging

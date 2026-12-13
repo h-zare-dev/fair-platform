@@ -480,10 +480,7 @@ test('wrong password and failed operations show safe errors, never zero substitu
   const stalled = new Promise<void>((resolve) => {
     release = resolve;
   });
-  await page.route(summaryRoute, async (route) => {
-    await stalled;
-    await route.abort();
-  });
+  await page.route(summaryRoute, () => stalled);
   try {
     await page.getByRole('button', { name: 'به‌روزرسانی' }).click();
     await expect(page.locator('.error-banner')).toContainText(

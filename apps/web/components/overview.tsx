@@ -126,13 +126,13 @@ function Trend({ days }: { days: ReturnType<typeof sales>['days'] }) {
     </section>
   );
 }
-function Charts({ data }: { data: Data }) {
+function Charts({ data, s }: { data: Data; s: ReturnType<typeof sales> }) {
   const [page, set] = useState(0);
-  const s = sales(data.rows);
+
   const parts = [
     ['ایجاد حساب', s.created],
     ['تمدید', s.renewed],
-    ['سایر / نامشخص', s.other],
+    ['افزایش حجم و سایر', s.other],
   ] as const;
   const pages = Math.ceil(s.managers.length / 5);
   return (
@@ -365,8 +365,8 @@ export function Overview() {
             دریافت فروش ناموفق بود.{' '}
             <button onClick={() => reload(retry + 1)}>تلاش دوباره</button>
           </p>
-        ) : data?.rows.length ? (
-          <Charts key={key} data={data} />
+        ) : data?.rows.length && totals ? (
+          <Charts key={key} data={data} s={totals} />
         ) : (
           <p className="empty">
             هنوز روز حسابداری بسته‌شده‌ای برای نمایش وجود ندارد.

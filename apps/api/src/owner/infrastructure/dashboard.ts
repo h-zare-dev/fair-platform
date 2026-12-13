@@ -11,19 +11,20 @@ export async function readDashboard(
   db: DataSource,
   zone: string,
   range: DashboardRange,
+  now = new Date(),
 ) {
   const [latest] = await db.query<{ day: string | null }[]>(
     `SELECT max(local_day) AS day FROM fair_shadow_days
 WHERE source_instance_id='primary' AND local_day<$1`,
-    [localJalaliDate(new Date(), zone)],
+    [localJalaliDate(now, zone)],
   );
   if (!latest?.day) return null;
   const to = latest.day,
     from = dashboardStart(to, range);
   const rows = await db.query<
     {
-      day: string;
-      admin: string;
+      day: string | null;
+      admin: string | null;
       name: string | null;
       amount: string;
       bytes: string;
@@ -38,7 +39,9 @@ WITH days AS (
  WHERE source_instance_id='primary' AND local_day BETWEEN $1 AND $2
 ), entries AS (
  SELECT i.day_id,i.amount_toman AS amount,i.data_limit_bytes AS bytes,
- e.billing_admin_username AS name,e.action AS action,
+ e.billing_admin_username AS name,
+ CASE WHEN e.action='user_updated' AND i.data_limit_bytes<>e.data_limit_bytes THEN 'increase'
+ ELSE e.action END AS action,
  (i.reason_code IS NOT NULL AND i.reason_code NOT IN ('RENEWAL_EVIDENCE','UNCHANGED_OR_DECREASED') AND v.event_id IS NULL)::int AS pending
  FROM days d JOIN fair_shadow_items i ON i.day_id=d.id
  LEFT JOIN pasarguard_events e ON e.id=i.event_id
@@ -59,9 +62,10 @@ SELECT d.local_day AS day,d.billing_admin_id::text AS admin,max(name) AS name,
  coalesce(sum(amount) FILTER(WHERE action='user_created'),0)::text AS created,
  coalesce(sum(amount) FILTER(WHERE action IN ('user_updated','data_usage_reset')),0)::text AS renewed,
  coalesce(sum(pending),0)::int AS pending
-FROM days d LEFT JOIN entries i ON i.day_id=d.id GROUP BY d.local_day,d.billing_admin_id ORDER BY d.local_day`,
+FROM days d LEFT JOIN entries i ON i.day_id=d.id GROUP BY GROUPING SETS ((d.local_day),(d.billing_admin_id)) ORDER BY d.local_day NULLS LAST`,
     [from, to],
   );
+  // Return one entry per day and one per administrator, never their Cartesian product.
   return { from, to, rows };
 }
 

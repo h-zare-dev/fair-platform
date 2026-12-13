@@ -9,6 +9,11 @@ import { TelegramReportRowAction } from './telegram-report-delivery';
 
 import { views, type View } from '../lib/views';
 import { Icon } from './icon';
+import {
+  reportDateFromJalali,
+  reportDateToJalali,
+  type ReportCalendar,
+} from '../lib/report-calendar';
 import { useSearchParams } from 'next/navigation';
 type Row = {
   totalBytes?: string;
@@ -25,7 +30,17 @@ type Row = {
 type Page = { rows: Row[]; nextOffset: number | null };
 type ScopedPage = Page & { scope: string };
 
+function safeDate(value: string | null) {
+  if (!value) return '';
+  try {
+    return reportDateToJalali(value, 'jalali');
+  } catch {
+    return '';
+  }
+}
 export function WebhookReports() {
+  const [calendar, setCalendar] = useState<ReportCalendar>('jalali');
+
   const params = useSearchParams();
   const initial = params.get('view') ?? '';
   const [view, setView] = useState<View>(
@@ -33,8 +48,8 @@ export function WebhookReports() {
   );
   const [admin, setAdmin] = useState(params.get('admin') ?? '');
   const [name, setName] = useState(admin);
-  const [from, setFrom] = useState(params.get('from') ?? '');
-  const [to, setTo] = useState(params.get('to') ?? '');
+  const [from, setFrom] = useState(safeDate(params.get('from')));
+  const [to, setTo] = useState(safeDate(params.get('to')));
   const [offset, setOffset] = useState(0);
   const [loadedPage, setPage] = useState<ScopedPage | null>(null);
   const [failed, setFailed] = useState(false);
@@ -183,15 +198,30 @@ export function WebhookReports() {
             selectedName={name}
             onSelect={selectAdmin}
           />
+          <label>
+            تقویم
+            <select
+              value={calendar}
+              onChange={(e) =>
+                setCalendar(
+                  e.target.value === 'jalali' ? 'jalali' : 'gregorian',
+                )
+              }
+            >
+              <option value="jalali">شمسی</option>
+              <option value="gregorian">میلادی</option>
+            </select>
+          </label>
           <ReportDateRangePicker
-            calendar="jalali"
+            key={calendar}
+            calendar={calendar}
             weekStart="SATURDAY"
             timeZone="Asia/Tehran"
-            from={from}
-            to={to}
+            from={from && reportDateFromJalali(from, calendar)}
+            to={to && reportDateFromJalali(to, calendar)}
             onChange={(start, end) => {
-              setFrom(start);
-              setTo(end);
+              setFrom(start && reportDateToJalali(start, calendar));
+              setTo(end && reportDateToJalali(end, calendar));
               setOffset(0);
             }}
           />

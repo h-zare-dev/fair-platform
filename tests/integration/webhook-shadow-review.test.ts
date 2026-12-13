@@ -1,3 +1,4 @@
+import { readDashboard } from '../../apps/api/dist/owner/infrastructure/dashboard.js';
 import { expect, it } from 'vitest';
 import { startPostgres } from '../helpers/postgres.js';
 import { createOwnerDataSource } from '../../apps/api/dist/owner/infrastructure/database.js';
@@ -66,6 +67,21 @@ it('holds only one admin/day and books a reviewed package once on its original d
     );
     const days = await reader.dayReports(filter);
     expect(days).toHaveLength(3);
+    const snapshot = await readDashboard(
+      db,
+      'UTC',
+      '7',
+      new Date('2026-11-22T02:20:00Z'),
+    );
+    expect(snapshot?.rows.filter((r) => r.admin === null)).toHaveLength(2);
+    expect(snapshot?.rows.find((r) => r.admin === '17')).toMatchObject({
+      amount: '100000',
+      bytes: '53687091200',
+      created: '0',
+      renewed: '100000',
+      pending: 1,
+    });
+    expect(await reader.badges()).toEqual({ issues: '0', ambiguities: '2' });
     const resolvedDay = days.find((d) => d.pending === 0)!.day;
     for (const period of ['week', 'month'] as const) {
       const report = await reader.dayReports(

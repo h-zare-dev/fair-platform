@@ -1,5 +1,6 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
+import { Icon } from './icon';
 import { OwnerHeader } from './owner-header';
 import { useSystemName } from './system-name';
 import { formatGiB, formatInteger, formatUtc } from '../lib/traffic';
@@ -251,6 +252,11 @@ export function Dashboard() {
       setPageBusy(false);
     }
   }
+  const loaded = !!summary && !busy;
+  useEffect(() => {
+    if (loaded && window.location.hash === '#issues')
+      document.getElementById('issues')?.scrollIntoView();
+  }, [loaded]);
   const cards = [
     [
       'دسته‌های دریافتی',
@@ -264,7 +270,12 @@ export function Dashboard() {
       'رویدادهای یکتای دسته‌های دریافتی در این بازه',
       '◈',
     ],
-    ['خطاهای باز', summary?.openIngestionIssues, 'خطاهای منتظر بررسی', '!'],
+    [
+      'خطاهای باز',
+      summary?.openIngestionIssues,
+      'خطاهای باز در بازهٔ انتخابی',
+      '!',
+    ],
     ['دسته‌های ناموفق', summary?.failedBatches, 'خطاهای موقت و دائمی', '×'],
   ];
   return (
@@ -293,9 +304,18 @@ export function Dashboard() {
           </button>
         </div>
         <nav className="quick-nav" aria-label="بخش‌های پنل">
-          <a href="#overview">وضعیت وبهوک</a>
-          <a href="#events">تاریخچهٔ رویدادها</a>
-          <a href="#issues">خطاهای پردازش</a>
+          <a href="#overview">
+            <Icon name="webhook" />
+            وضعیت وبهوک
+          </a>
+          <a href="#events">
+            <Icon name="events" />
+            تاریخچهٔ رویدادها
+          </a>
+          <a href="#issues">
+            <Icon name="error" />
+            خطاهای پردازش
+          </a>
         </nav>
         <div className="filters" id="overview">
           <label>

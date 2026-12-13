@@ -60,13 +60,13 @@ export class PostgresShadowReader {
       throw new RangeError('INVALID_CORRELATION_WINDOW');
   }
 
-  /** Explicit Owner-only, read-only historical pricing experiment. */
   dashboard(range: DashboardRange) {
     return readDashboard(this.db, this.timeZone, range);
   }
   badges() {
     return readBadges(this.db);
   }
+  /** Explicit Owner-only, read-only historical pricing experiment. */
   async replayPreview() {
     // Replayed webhook events use a segregated source. Pricing and group
     // membership are configured on the actual PasarGuard source, `primary`.

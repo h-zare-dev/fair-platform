@@ -44,3 +44,11 @@ A non-null, unverified Next Plan can leave an intake issue after a zero-Toman ac
 - [Period and destination functions](../apps/api/src/owner/application/telegram-report.ts)
 - [Coverage, statement creation, bulk preview, automatic scheduling and dispatch](../apps/api/src/owner/infrastructure/telegram-reporting.ts)
 - [Sparse periods](../tests/integration/telegram-sparse-period.test.ts), [manual activation](../tests/integration/telegram-manual-activation.test.ts) and [announcements](../tests/integration/telegram-broadcast.test.ts)
+
+## Owner dashboard
+
+The dashboard uses the owner-authenticated, read-only `GET /api/v1/owner/operations/accounting/dashboard`. The source is always primary. The default `range=7`, plus `30` and `90`, includes the last recorded close before today. The `6m` range starts on the same Jalali day six months earlier, clamped to the last day of the target month. The exact inclusive endpoints are displayed. A missing day is not evidence of zero sales. The trend shows only dates with recorded closes.
+
+The response contains daily rows (null admin) and administrator totals (null day). Sum only one series. Confirmed amounts and sold bytes include each review once and exclude pending amounts. Totals can change after review. The chart separates creation from renewals, with identifiable standalone increases and unattributed amounts shown separately. The chart does not determine billability or Telegram eligibility.
+
+The `badges` scope counts all unresolved intake issues and pending accounting events independently of the sales period. The event monitor at `/events` keeps its own time window and filters. Webhook settings at `/settings/webhook` show recent receipts, not an active connectivity probe. Report filtering and Telegram delivery remain in `/reports`.

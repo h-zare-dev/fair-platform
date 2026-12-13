@@ -155,7 +155,7 @@ test('protected login, synthetic dashboard, filters and logout on desktop/mobile
     page.getByRole('heading', { name: 'تست دفتر حسابداری آرشیو ۳۰روزه' }),
   ).toHaveCount(0);
   await showMenu(page);
-  await expect(page.locator('.v-rail details a')).toHaveCount(9);
+  await expect(page.locator('.v-rail details a')).toHaveCount(11);
   await expect(page.locator('.quick-nav a')).toHaveCount(3);
   await expect(
     page.locator('.v-rail a[href="/accounting/ambiguities"]'),
@@ -174,6 +174,7 @@ test('protected login, synthetic dashboard, filters and logout on desktop/mobile
     page.getByRole('heading', { name: 'پکیج‌های قیمت‌گذاری' }),
   ).toHaveCount(0);
   await showMenu(page);
+  await page.locator('.v-rail summary').filter({ hasText: 'تنظیمات' }).click();
   await page.locator('.v-rail a[href="/settings/packages"]').click();
   await expect(page).toHaveURL(/\/settings\/packages$/);
   await expect(
@@ -404,6 +405,7 @@ test('obsolete historical previews are gone while SHADOW and bootstrap tools rem
     page.getByRole('heading', { name: 'تست دفتر حسابداری آرشیو ۳۰روزه' }),
   ).toHaveCount(0);
   await showMenu(page);
+  await page.locator('.v-rail summary').filter({ hasText: 'گزارش‌ها' }).click();
   await page.locator('.v-rail a[href="/reports"]').click();
   await expect(page).toHaveURL(/\/reports$/);
   await expect(
@@ -417,6 +419,7 @@ test('obsolete historical previews are gone while SHADOW and bootstrap tools rem
     page.getByRole('heading', { name: 'صورتحساب وبهوک' }),
   ).toBeVisible();
   await showMenu(page);
+  await page.locator('.v-rail summary').filter({ hasText: 'تنظیمات' }).click();
   await page.locator('a[href="/settings/initialization"]').click();
   await expect(page).toHaveURL(/\/settings\/initialization$/);
   await expect(
@@ -584,6 +587,18 @@ test('saved archive selection cannot change live reports, dashboard or settings'
   await showMenu(page);
   await page.getByRole('button', { name: 'هفتگی', exact: true }).click();
   expect(new URL((await weekly).url()).searchParams.has('source')).toBe(false);
+  await expect(page).toHaveURL(/view=week/);
+  await page.goBack();
+  await expect(page).toHaveURL(/view=transactions/);
+  await page.goto('/reports?view=nonfinancial');
+  await expect(page.getByLabel('اثر مالی')).toHaveValue('nonfinancial');
+  await page.goto('/reports?view=blocked');
+  await expect(page).toHaveURL(/accounting\/ambiguities.*blocked/);
+  await expect(
+    page.getByRole('combobox', { name: 'تقویم', exact: true }),
+  ).toHaveValue('jalali');
+  await page.goto('/reports?view=manual');
+  await expect(page.getByLabel('اثر مالی')).toHaveValue('zero');
 });
 
 test('Telegram send uses the clicked report row and never a separate date form', async ({

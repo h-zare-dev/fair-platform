@@ -52,3 +52,11 @@ The dashboard uses the owner-authenticated, read-only `GET /api/v1/owner/operati
 The response contains daily rows (null admin) and administrator totals (null day). Sum only one series. Confirmed amounts and sold bytes include each review once and exclude pending amounts. Totals can change after review. The chart separates creation from renewals, with identifiable standalone increases and unattributed amounts shown separately. The chart does not determine billability or Telegram eligibility.
 
 The `badges` scope counts all unresolved intake issues and pending accounting events independently of the sales period. The event monitor at `/events` keeps its own time window and filters. Webhook settings at `/settings/webhook` show recent receipts, not an active connectivity probe. Report filtering and Telegram delivery remain in `/reports`.
+
+## Owner navigation and evidence
+
+Use Reports → Transactions for all primary events. The effect filter supports paid rows, nonfinancial evidence (including renewal resets and unchanged/decreased volume), pending cases, manual zero decisions and awaiting calculation. An absent amount alone does not establish a nonfinancial result. Review amounts are attributed once per review. Advanced search accepts account, billing administrator and operation. The legacy nonfinancial URL redirects to the filtered transactions page.
+
+Under Ambiguities, Open is the actionable queue. History retains manager-day totals, destination, delivery history and send/resend. Manual decisions can be filtered by amount. Blocked shows one pending statement per manager-day with a drill-down to Open. An operation filter matches evidence on the day, not necessarily the cause of the hold. Day filters here use the accounting day. Transaction date filters use the event timestamp in the configured time zone. Legacy manual, blocked and ambiguity links redirect to their corresponding tabs.
+
+These views read the existing SHADOW records. Disabling FAIR_SHADOW_ENABLED stops the nightly closer and does not switch the application to a live ledger. No schema update or reprocessing is needed for navigation or report filters.

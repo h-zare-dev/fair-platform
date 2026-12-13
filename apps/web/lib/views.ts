@@ -4,9 +4,18 @@ export const views = {
   week: 'هفتگی',
   month: 'ماهانه',
   transactions: 'ریز تراکنش‌ها',
-  ambiguities: 'ابهامات حسابداری',
-  manual: 'تصمیم‌های دستی بدون اثر مالی',
-  blocked: 'صورتحساب‌های معلق',
-  nonfinancial: 'رویدادهای غیرمالی',
+  manual: 'تصمیم‌های دستی',
 };
 export type View = keyof typeof views;
+
+export const actions = {
+  user_created: 'ایجاد',
+  user_updated: 'ویرایش',
+  data_usage_reset: 'ریست حجم',
+  data_reset_by_next: 'ریست طرح بعدی',
+  user_deleted: 'حذف',
+  user_enabled: 'فعال‌سازی',
+  user_disabled: 'غیرفعال‌سازی',
+  user_expired: 'انقضا',
+  user_limited: 'اتمام حجم',
+};

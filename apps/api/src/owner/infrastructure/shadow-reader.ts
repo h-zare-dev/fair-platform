@@ -23,6 +23,10 @@ import {
 } from './replay-update-reset-preview.js';
 
 export interface ShadowFilter {
+  from?: string | undefined;
+  to?: string | undefined;
+  blocked?: boolean;
+  action?: string | undefined;
   source: string | null;
   admin: string | null;
   reason: string | null;
@@ -470,6 +474,7 @@ export class PostgresShadowReader {
       | 'manual'
       | 'blocked'
       | 'nonfinancial';
+    effect?: string | undefined;
     search?: string | undefined;
     reason?: string | undefined;
     action?: string | undefined;
@@ -553,11 +558,31 @@ export class PostgresShadowReader {
         nonfinancial:
           "event_status='IGNORED_NON_FINANCIAL' OR reason IN ('RENEWAL_EVIDENCE','UNCHANGED_OR_DECREASED')",
       }[q.view];
+      const effects: Record<string, string> = {
+        paid: 'amount>0',
+        renewal: "reason='RENEWAL_EVIDENCE'",
+        unchanged: "reason='UNCHANGED_OR_DECREASED'",
+        zero: 'decision IS NOT NULL AND review_amount=0',
+        reviewed: 'decision IS NOT NULL',
+        positive: 'decision IS NOT NULL AND review_amount>0',
+        pending:
+          "decision IS NULL AND (late OR reason NOT IN ('RENEWAL_EVIDENCE','UNCHANGED_OR_DECREASED'))",
+        cases:
+          "decision IS NOT NULL OR late OR reason NOT IN ('RENEWAL_EVIDENCE','UNCHANGED_OR_DECREASED')",
+        nonfinancial:
+          "event_status='IGNORED_NON_FINANCIAL' OR reason IN ('RENEWAL_EVIDENCE','UNCHANGED_OR_DECREASED')",
+        waiting:
+          "day_id IS NULL AND event_status='READY_FOR_ACCOUNTING' AND action IN ('user_created','user_updated','data_usage_reset','data_reset_by_next') AND stamp >= (SELECT max(window_end) FROM fair_shadow_days WHERE source_instance_id='primary')",
+      };
+      const effect =
+        q.effect && Object.hasOwn(effects, q.effect)
+          ? effects[q.effect]
+          : 'true';
       const result = await this.db.query<(Row & { stamp: Date })[]>(
         `WITH entries AS (
         SELECT e.id,e.billing_admin_id::text AS admin,e.billing_admin_username AS name,e.username AS account,
         e.source_enqueued_at AS stamp,e.event_status,e.action,i.reason_code AS reason,l.event_id IS NOT NULL AS late,
-        v.review_id AS decision,r.amount_toman AS review_amount,
+        v.review_id AS decision,r.amount_toman AS review_amount,r.decided_at,
         CASE WHEN v.event_id IS NULL THEN i.amount_toman WHEN v.event_id=(SELECT min(event_id) FROM fair_shadow_review_events WHERE review_id=r.id) THEN r.amount_toman END AS amount,
         CASE WHEN i.amount_toman IS NOT NULL THEN i.data_limit_bytes WHEN v.event_id=(SELECT min(event_id) FROM fair_shadow_review_events WHERE review_id=r.id) THEN r.package_bytes END AS bytes,
         coalesce(i.local_day,l.local_day) AS day,coalesce(i.day_id,l.day_id) AS day_id
@@ -567,9 +592,9 @@ export class PostgresShadowReader {
         WHERE e.source_instance_id='primary' AND ($1::bigint IS NULL OR e.billing_admin_id=$1)
         AND ($2::date IS NULL OR e.source_enqueued_at >= ($2::timestamp AT TIME ZONE $6))
         AND ($3::date IS NULL OR e.source_enqueued_at < (($3::date+1)::timestamp AT TIME ZONE $6)))
-        SELECT day,stamp,admin,name,account,bytes::text,amount::text,
-        concat_ws(' · ',action,CASE WHEN decision IS NOT NULL THEN 'بررسی‌شده' WHEN late THEN 'LATE_EVENT_AFTER_CLOSE' ELSE reason END) AS detail,
-        CASE WHEN decision IS NULL AND (late OR reason NOT IN ('RENEWAL_EVIDENCE','UNCHANGED_OR_DECREASED')) THEN 1 ELSE 0 END AS pending FROM entries WHERE (${predicate}) AND ($7::text IS NULL OR strpos(lower(concat_ws(' ',admin,name,account,action)),lower($7))>0) AND ($8::text IS NULL OR coalesce(reason,CASE WHEN late THEN 'LATE_EVENT_AFTER_CLOSE' END)=$8) AND ($9::text IS NULL OR action=$9) ORDER BY stamp DESC,id DESC LIMIT $4 OFFSET $5`,
+        SELECT day,stamp,admin,name,account,decided_at AS "decidedAt",bytes::text,amount::text,
+        concat_ws(' · ',action,CASE WHEN late THEN 'LATE_EVENT_AFTER_CLOSE' ELSE reason END, CASE WHEN decision IS NOT NULL THEN CASE WHEN review_amount=0 THEN 'بدون مبلغ' ELSE 'تصمیم دستی' END END) AS detail,
+        CASE WHEN decision IS NULL AND (late OR reason NOT IN ('RENEWAL_EVIDENCE','UNCHANGED_OR_DECREASED')) THEN 1 ELSE 0 END AS pending FROM entries WHERE (${predicate}) AND (${effect}) AND ($7::text IS NULL OR strpos(lower(concat_ws(' ',admin,name,account,action)),lower($7))>0) AND ($8::text IS NULL OR coalesce(reason,CASE WHEN late THEN 'LATE_EVENT_AFTER_CLOSE' END)=$8) AND ($9::text IS NULL OR action=$9) ORDER BY stamp DESC,id DESC LIMIT $4 OFFSET $5`,
         [
           q.admin ?? null,
           q.from ? jalaliToReportDate(q.from, 'gregorian') : null,
@@ -620,7 +645,10 @@ export class PostgresShadowReader {
       LEFT JOIN pasarguard_events e ON e.id=evidence.event_id
       WHERE ($1::text IS NULL OR r.source=$1) AND ($2::text IS NULL OR r.admin=$2)
         AND ($4::text IS NULL OR r.day=$4)
-      ORDER BY r.day DESC,r.day_id DESC LIMIT $5 OFFSET $6`,
+      AND ($7::text IS NULL OR r.day>=$7) AND ($8::text IS NULL OR r.day<=$8)
+AND (NOT $9::boolean OR r.pending>0)
+AND ($10::text IS NULL OR EXISTS (SELECT 1 FROM (SELECT event_id FROM fair_shadow_items WHERE day_id=r.day_id UNION ALL SELECT event_id FROM fair_shadow_late_events WHERE day_id=r.day_id) x JOIN pasarguard_events pe ON pe.id=x.event_id WHERE pe.action=$10))
+ORDER BY r.day DESC,r.day_id DESC LIMIT $5 OFFSET $6`,
       [
         filter.source,
         filter.admin,
@@ -628,6 +656,10 @@ export class PostgresShadowReader {
         filter.date,
         filter.limit,
         filter.offset,
+        filter.from ?? null,
+        filter.to ?? null,
+        filter.blocked ?? false,
+        filter.action ?? null,
       ],
     );
   }
@@ -738,7 +770,7 @@ export class PostgresShadowReader {
          AND ($1::text IS NULL OR c.source_instance_id=$1)
          AND ($2::bigint IS NULL OR c.billing_admin_id=$2)
          AND ($3::text IS NULL OR c.reason_code=$3)
-         AND ($4::text IS NULL OR c.local_day=$4)
+         AND ($4::text IS NULL OR c.local_day=$4) AND ($7::text IS NULL OR c.local_day>=$7) AND ($8::text IS NULL OR c.local_day<=$8)
        ORDER BY c.detected_at DESC,c.event_id DESC LIMIT $5 OFFSET $6`,
       [
         filter.source,
@@ -747,6 +779,8 @@ export class PostgresShadowReader {
         filter.date,
         filter.limit + 1,
         filter.offset,
+        filter.from ?? null,
+        filter.to ?? null,
       ],
     );
     return {

@@ -2,6 +2,7 @@
 import { ToastFeedback } from './feedback-toast';
 import { useEffect, useState, type FormEvent } from 'react';
 export function Login() {
+  const [visible, reveal] = useState(false);
   const [ready, setReady] = useState(false);
   useEffect(() => setReady(true), []);
   const [busy, setBusy] = useState(false);
@@ -54,15 +55,25 @@ export function Login() {
       }}
     >
       <label htmlFor="password">گذرواژهٔ مدیر اصلی</label>
-      <input
-        id="password"
-        name="password"
-        type="password"
-        autoComplete="current-password"
-        maxLength={1024}
-        required
-        disabled={!ready || busy}
-      />
+      <div className="v-password">
+        <input
+          id="password"
+          name="password"
+          type={visible ? 'text' : 'password'}
+          autoComplete="current-password"
+          maxLength={1024}
+          required
+          disabled={!ready || busy}
+        />
+        <button
+          type="button"
+          className="secondary"
+          aria-pressed={visible}
+          onClick={() => reveal(!visible)}
+        >
+          {visible ? 'پنهان کردن' : 'نمایش رمز'}
+        </button>
+      </div>
       <button type="submit" disabled={!ready || busy}>
         {!ready
           ? 'آماده‌سازی ورود…'

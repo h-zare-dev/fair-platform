@@ -1,10 +1,27 @@
 'use client';
+import { Icon } from './icon';
 import { useToast } from './feedback-toast';
 import { useEffect, useState } from 'react';
 
 export function WebhookSettings() {
   const [url, setUrl] = useState('');
   const notify = useToast();
+  const [received, setReceived] = useState<string>();
+  useEffect(() => {
+    const abort = new AbortController();
+    void fetch('/api/v1/owner/operations/summary?window=24h&source=primary', {
+      signal: abort.signal,
+      cache: 'no-store',
+    })
+      .then(async (r) => {
+        if (r.ok)
+          setReceived(
+            ((await r.json()) as { receivedBatches: string }).receivedBatches,
+          );
+      })
+      .catch(() => {});
+    return () => abort.abort();
+  }, []);
   useEffect(() => {
     setUrl(new URL('/api/v1/owner/webhook/pasarguard', location.origin).href);
   }, []);
@@ -70,7 +87,16 @@ export function WebhookSettings() {
         </button>
         <button onClick={() => void copy(true)}>کپی رمز وب‌هوک</button>
       </div>
-      <a href="/dashboard">مشاهدهٔ رویدادهای وب‌هوک در داشبورد</a>
+      <p>
+        دسته‌های دریافتی در ۲۴ ساعت اخیر ·{' '}
+        {received === undefined
+          ? '—'
+          : Number(received).toLocaleString('fa-IR')}
+      </p>
+      <a className="v-link" href="/events">
+        <Icon name="events" />
+        مشاهدهٔ رویدادهای وبهوک
+      </a>
     </section>
   );
 }

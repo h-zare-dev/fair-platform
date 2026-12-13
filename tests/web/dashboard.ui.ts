@@ -3,6 +3,13 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { connect } from 'node:tls';
 import { test, expect } from '@playwright/test';
+async function showMenu(page: import('@playwright/test').Page) {
+  if (
+    (page.viewportSize()?.width ?? 1200) < 1024 &&
+    (await page.locator('.v-menu').getAttribute('aria-expanded')) === 'false'
+  )
+    await page.locator('.v-menu').click();
+}
 const docker = promisify(execFile);
 // Chromium debounces Linux interface notifications for 2s. Disposable Docker
 // network creation/restarts must settle before navigation; never retry app errors.
@@ -84,11 +91,15 @@ test('protected login, synthetic dashboard, filters and logout on desktop/mobile
   ).toBe(201);
 
   await expect(
-    page.getByRole('heading', { name: /سلام، خوش آمدید/ }),
+    page.getByRole('heading', { name: 'داشبورد', exact: true }),
   ).toBeVisible();
   await expect(
     page.locator('.stage[data-staging-billing-mode="no-live-billing"]'),
   ).toBeVisible();
+  await expect(page.getByLabel('بازه فروش')).toHaveValue('7');
+  await expect(page.locator('#events')).toHaveCount(0);
+  await showMenu(page);
+  await page.locator('a[href="/events"]').click();
   await expect(page.getByText('در حال دریافت اطلاعات…')).not.toBeVisible();
   await expect(
     page.getByRole('heading', { name: 'تاریخچهٔ رویدادهای اخیر' }),
@@ -143,13 +154,12 @@ test('protected login, synthetic dashboard, filters and logout on desktop/mobile
   await expect(
     page.getByRole('heading', { name: 'تست دفتر حسابداری آرشیو ۳۰روزه' }),
   ).toHaveCount(0);
+  await showMenu(page);
+  await expect(page.locator('.v-rail details a')).toHaveCount(9);
+  await expect(page.locator('.quick-nav a')).toHaveCount(3);
   await expect(
-    page.getByRole('link', { name: 'گزارش‌ها', exact: true }),
-  ).toHaveAttribute('href', '/reports');
-  await expect(page.locator('.quick-nav a')).toHaveCount(4);
-  await expect(
-    page.getByRole('link', { name: 'ابهامات ثبت شبانه' }),
-  ).toHaveAttribute('href', '/accounting/ambiguities');
+    page.locator('.v-rail a[href="/accounting/ambiguities"]'),
+  ).toBeVisible();
   await expect(
     page.getByRole('navigation', { name: 'بخش‌های پنل' }).getByRole('link', {
       name: 'تنظیمات پکیج‌ها',
@@ -163,7 +173,8 @@ test('protected login, synthetic dashboard, filters and logout on desktop/mobile
   await expect(
     page.getByRole('heading', { name: 'پکیج‌های قیمت‌گذاری' }),
   ).toHaveCount(0);
-  await page.getByRole('link', { name: 'تنظیمات', exact: true }).click();
+  await showMenu(page);
+  await page.locator('.v-rail a[href="/settings/packages"]').click();
   await expect(page).toHaveURL(/\/settings\/packages$/);
   await expect(
     page.getByRole('heading', { name: 'پکیج‌های قیمت‌گذاری' }),
@@ -189,6 +200,7 @@ test('protected login, synthetic dashboard, filters and logout on desktop/mobile
     .getByRole('dialog')
     .getByRole('button', { name: 'بستن پنجره' })
     .click();
+  await showMenu(page);
   await page
     .getByRole('link', { name: /گروه‌ها/ })
     .last()
@@ -282,6 +294,7 @@ test('protected login, synthetic dashboard, filters and logout on desktop/mobile
     .getByRole('dialog')
     .getByRole('button', { name: 'بستن پنجره' })
     .click();
+  await showMenu(page);
   await page.getByRole('link', { name: 'داشبورد', exact: true }).click();
   const cookies = await context.cookies();
   const session = cookies.find((c) => c.name === '__Host-fair_owner');
@@ -344,9 +357,12 @@ test('protected login, synthetic dashboard, filters and logout on desktop/mobile
   await settleLocalNetwork();
   await page.reload();
   await expect(
-    page.getByRole('heading', { name: /سلام، خوش آمدید/ }),
+    page.getByRole('heading', { name: 'داشبورد', exact: true }),
   ).toBeVisible();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await page.waitForURL('**/dashboard');
+  await page.goto('/events');
+  await expect(page.locator('.kpis')).toHaveAttribute('aria-busy', 'false');
   await expect(page.locator('.kpi .number').first()).toHaveText('۰');
   await expect(page.locator('.inbox-progress')).toContainText(
     'دسته‌های پردازش‌شده:',
@@ -387,7 +403,8 @@ test('obsolete historical previews are gone while SHADOW and bootstrap tools rem
   await expect(
     page.getByRole('heading', { name: 'تست دفتر حسابداری آرشیو ۳۰روزه' }),
   ).toHaveCount(0);
-  await page.getByRole('link', { name: 'گزارش‌ها', exact: true }).click();
+  await showMenu(page);
+  await page.locator('.v-rail a[href="/reports"]').click();
   await expect(page).toHaveURL(/\/reports$/);
   await expect(
     page.getByRole('heading', { name: 'گزارش‌های جامع حسابداری' }),
@@ -399,7 +416,7 @@ test('obsolete historical previews are gone while SHADOW and bootstrap tools rem
   await expect(
     page.getByRole('heading', { name: 'صورتحساب وبهوک' }),
   ).toBeVisible();
-  await page.getByRole('link', { name: 'تنظیمات', exact: true }).click();
+  await showMenu(page);
   await page.locator('a[href="/settings/initialization"]').click();
   await expect(page).toHaveURL(/\/settings\/initialization$/);
   await expect(
@@ -432,8 +449,11 @@ test('wrong password and failed operations show safe errors, never zero substitu
   ).toBe(201);
 
   await expect(
-    page.getByRole('heading', { name: /سلام، خوش آمدید/ }),
+    page.getByRole('heading', { name: 'داشبورد', exact: true }),
   ).toBeVisible();
+  await page.waitForURL('**/dashboard');
+  await page.goto('/events');
+  await expect(page.locator('.kpis')).toHaveAttribute('aria-busy', 'false');
   await page.route('**/api/v1/owner/operations/summary?*', (route) =>
     route.fulfill({
       status: 503,
@@ -492,6 +512,9 @@ test('saved archive selection cannot change live reports, dashboard or settings'
     .fill('synthetic-browser-test-password');
   const summary = page.waitForRequest('**/operations/summary?**');
   await page.getByRole('button', { name: 'ورود به داشبورد ←' }).click();
+  await page.waitForURL('**/dashboard');
+  await page.goto('/events');
+  await expect(page.locator('.kpis')).toHaveAttribute('aria-busy', 'false');
   expect(new URL((await summary).url()).searchParams.get('source')).toBe(
     'primary',
   );
@@ -533,6 +556,7 @@ test('saved archive selection cannot change live reports, dashboard or settings'
   const weekly = page.waitForRequest(
     '**/operations/accounting/reports?**view=week**',
   );
+  await showMenu(page);
   await page.getByRole('button', { name: 'هفتگی', exact: true }).click();
   expect(new URL((await weekly).url()).searchParams.has('source')).toBe(false);
 });
@@ -604,6 +628,7 @@ test('Telegram send uses the clicked report row and never a separate date form',
   );
   await page.goto('/reports');
   await page.getByRole('button', { name: 'FastVRay', exact: true }).click();
+  await showMenu(page);
   await page.getByRole('button', { name: 'روزانه', exact: true }).click();
   await expect(page.getByText('ارسال و پیگیری تلگرام')).toHaveCount(0);
   const target = page.getByRole('row').filter({ hasText: '1405-09-09' });
@@ -722,6 +747,7 @@ test('Owner composes and confirms a custom announcement with automation OFF', as
   await expect(
     page.getByLabel('ارسال ماهانه', { exact: true }),
   ).not.toBeChecked();
+  await page.getByRole('button', { name: 'مقصد مدیران' }).click();
   const manager = page.getByRole('row').filter({ hasText: 'Fair' });
   await manager
     .getByRole('button', { name: 'ارسال پیام', exact: true })
@@ -741,6 +767,7 @@ test('Owner composes and confirms a custom announcement with automation OFF', as
       .filter({ hasText: 'پیام برای Fair در صف قرار گرفت.' }),
   ).toBeVisible();
   await expect(manager.getByRole('cell', { name: 'ارسال شد' })).toBeVisible();
+  await page.getByRole('button', { name: 'وضعیت و ارسال' }).click();
   await page.getByRole('button', { name: 'ارسال پیام به همه مدیران' }).click();
   const confirm = page.getByRole('button', { name: 'تأیید و ارسال پیام' });
   await expect(confirm).toBeDisabled();

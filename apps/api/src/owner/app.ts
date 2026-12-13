@@ -661,6 +661,21 @@ export async function createOwnerApi(
     @Get('operations/issues') issues(@Req() req: FastifyRequest) {
       return this.read('issues', req);
     }
+    @Get('operations/accounting/dashboard')
+    async dashboard(@Req() req: FastifyRequest) {
+      await requireOwner(req);
+      if (!shadow) throw new HttpException('Unavailable', 503);
+      const q = input(
+        z
+          .object({
+            range: z.enum(['7', '30', '90', '6m', 'badges']).default('7'),
+          })
+          .strict(),
+        req.query,
+      );
+      if (q.range === 'badges') return shadow.badges();
+      return { data: await shadow.dashboard(q.range) };
+    }
     @Get('operations/accounting/summary') async accountingSummary(
       @Req() req: FastifyRequest,
     ) {

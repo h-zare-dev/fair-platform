@@ -1,3 +1,5 @@
+import { readDashboard, readBadges } from './dashboard.js';
+import type { DashboardRange } from '../application/dashboard-range.js';
 import { localJalaliDate } from '@fair-platform/calendar';
 import {
   shadowPeriodBounds,
@@ -58,6 +60,12 @@ export class PostgresShadowReader {
       throw new RangeError('INVALID_CORRELATION_WINDOW');
   }
 
+  dashboard(range: DashboardRange) {
+    return readDashboard(this.db, this.timeZone, range);
+  }
+  badges() {
+    return readBadges(this.db);
+  }
   /** Explicit Owner-only, read-only historical pricing experiment. */
   async replayPreview() {
     // Replayed webhook events use a segregated source. Pricing and group

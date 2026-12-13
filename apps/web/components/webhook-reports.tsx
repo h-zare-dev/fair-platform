@@ -7,18 +7,14 @@ import { ReportDateRangePicker } from './report-date-range-picker';
 import { formatGiB, formatInteger } from '../lib/traffic';
 import { TelegramReportRowAction } from './telegram-report-delivery';
 
-const views = {
-  admins: 'مدیران',
-  day: 'روزانه',
-  week: 'هفتگی',
-  month: 'ماهانه',
-  transactions: 'ریز تراکنش‌ها',
-  ambiguities: 'ابهامات',
-  manual: 'دستی بدون مبلغ',
-  blocked: 'عملیات متوقف‌شده',
-  nonfinancial: 'غیرمالی',
-};
-type View = keyof typeof views;
+import { views, type View } from '../lib/views';
+import { Icon } from './icon';
+import {
+  reportDateFromJalali,
+  reportDateToJalali,
+  type ReportCalendar,
+} from '../lib/report-calendar';
+import { useSearchParams } from 'next/navigation';
 type Row = {
   totalBytes?: string;
   totalAmount?: string;
@@ -34,12 +30,26 @@ type Row = {
 type Page = { rows: Row[]; nextOffset: number | null };
 type ScopedPage = Page & { scope: string };
 
+function safeDate(value: string | null) {
+  if (!value) return '';
+  try {
+    return reportDateToJalali(value, 'jalali');
+  } catch {
+    return '';
+  }
+}
 export function WebhookReports() {
-  const [view, setView] = useState<View>('admins');
-  const [admin, setAdmin] = useState('');
-  const [name, setName] = useState('');
-  const [from, setFrom] = useState('');
-  const [to, setTo] = useState('');
+  const [calendar, setCalendar] = useState<ReportCalendar>('jalali');
+
+  const params = useSearchParams();
+  const initial = params.get('view') ?? '';
+  const [view, setView] = useState<View>(
+    Object.hasOwn(views, initial) ? (initial as View) : 'admins',
+  );
+  const [admin, setAdmin] = useState(params.get('admin') ?? '');
+  const [name, setName] = useState(admin);
+  const [from, setFrom] = useState(safeDate(params.get('from')));
+  const [to, setTo] = useState(safeDate(params.get('to')));
   const [offset, setOffset] = useState(0);
   const [loadedPage, setPage] = useState<ScopedPage | null>(null);
   const [failed, setFailed] = useState(false);
@@ -106,7 +116,14 @@ export function WebhookReports() {
   ].includes(view);
   return (
     <>
-      <OwnerHeader active="reports" />
+      <OwnerHeader
+        active="reports"
+        view={view}
+        select={(key) => {
+          setView(key);
+          setOffset(0);
+        }}
+      />
       <main className="dashboard webhook-accounting" dir="rtl">
         <div className="stage">
           حسابداری سایه · ارسال دستی تلگرام مستقل از ارسال خودکار
@@ -181,40 +198,56 @@ export function WebhookReports() {
             selectedName={name}
             onSelect={selectAdmin}
           />
+          <label>
+            تقویم
+            <select
+              value={calendar}
+              onChange={(e) =>
+                setCalendar(
+                  e.target.value === 'jalali' ? 'jalali' : 'gregorian',
+                )
+              }
+            >
+              <option value="jalali">شمسی</option>
+              <option value="gregorian">میلادی</option>
+            </select>
+          </label>
           <ReportDateRangePicker
-            calendar="jalali"
+            key={calendar}
+            calendar={calendar}
             weekStart="SATURDAY"
             timeZone="Asia/Tehran"
-            from={from}
-            to={to}
+            from={from && reportDateFromJalali(from, calendar)}
+            to={to && reportDateFromJalali(to, calendar)}
             onChange={(start, end) => {
-              setFrom(start);
-              setTo(end);
+              setFrom(start && reportDateToJalali(start, calendar));
+              setTo(end && reportDateToJalali(end, calendar));
               setOffset(0);
             }}
           />
         </div>
-        <nav className="webhook-copy-actions" aria-label="نوع گزارش">
-          {(Object.keys(views) as View[]).map((key) => (
-            <button
-              type="button"
-              key={key}
-              aria-pressed={view === key}
-              className={view === key ? '' : 'secondary'}
-              onClick={() => {
-                setView(key);
-                setOffset(0);
-              }}
-            >
-              {views[key]}
-            </button>
-          ))}
-        </nav>
+        {!details && page?.rows[0]?.totalAmount && (
+          <div className="v-totals">
+            <strong>
+              <Icon name="money" /> فروش تأییدشده{' '}
+              {formatInteger(page.rows[0].totalAmount)} تومان
+            </strong>
+            <strong>
+              <Icon name="volume" /> حجم تأییدشده{' '}
+              {formatGiB(page.rows[0].totalBytes ?? '0')}
+            </strong>
+          </div>
+        )}
         <section className="table-card">
           <div className="section-heading">
             <h2>صورتحساب وبهوک</h2>
             <strong>{views[view]}</strong>
-            {period && <a href="/settings/telegram">تنظیمات تلگرام</a>}
+            {period && (
+              <a className="v-link" href="/settings/telegram">
+                <Icon name="telegram" />
+                تنظیمات تلگرام
+              </a>
+            )}
           </div>
           {failed ? (
             <p role="alert">

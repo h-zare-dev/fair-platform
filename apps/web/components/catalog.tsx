@@ -430,39 +430,7 @@ export function CatalogManagement({
           تقویم شمسی · {config?.timeZone ?? 'Asia/Tehran'}
         </span>
       </div>
-      <nav className="settings-nav" aria-label="بخش‌های تنظیمات">
-        <a
-          aria-current={section === 'packages' ? 'page' : undefined}
-          href="/settings/packages"
-        >
-          <span aria-hidden="true">◈</span>
-          <b>پکیج‌ها</b>
-          <small>قیمت و مدت پکیج</small>
-        </a>
-        <a
-          aria-current={section === 'groups' ? 'page' : undefined}
-          href="/settings/groups"
-        >
-          <span aria-hidden="true">♧</span>
-          <b>گروه‌ها</b>
-          <small>اعضا و اختصاص پکیج</small>
-        </a>
-        <a href="/settings/initialization">
-          <span aria-hidden="true">↻</span>
-          <b>راه‌اندازی اولیه</b>
-          <small>دریافت وضعیت اکانت‌ها</small>
-        </a>
-        <a href="/settings/security">
-          <span aria-hidden="true">♙</span>
-          <b>امنیت حساب</b>
-          <small>تغییر رمز عبور</small>
-        </a>
-        <a href="/settings/telegram">
-          <span aria-hidden="true">✉</span>
-          <b>تلگرام</b>
-          <small>گزارش‌ها و مقصد مدیران</small>
-        </a>
-      </nav>
+
       <ToastFeedback text={error} tone="error" />
       <div className="catalog-section-heading">
         <div>

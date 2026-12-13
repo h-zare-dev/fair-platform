@@ -192,8 +192,10 @@ export function Dashboard() {
           setIssues(i);
         }
       } catch {
-        if (!abort.signal.aborted)
+        if (!abort.signal.aborted) {
+          setSummary(null);
           setError('اطلاعات عملیاتی دریافت نشد. تعدادها قابل نمایش نیستند.');
+        }
       } finally {
         clearTimeout(timeout);
         if (!abort.signal.aborted) setBusy(false);
@@ -201,6 +203,7 @@ export function Dashboard() {
     })();
     // Report a bounded timeout rather than leaving loading active indefinitely.
     const onAbort = () => {
+      setSummary(null);
       setBusy(false);
       setError('زمان پاسخ‌گویی تمام شد. لطفاً دوباره تلاش کنید.');
     };

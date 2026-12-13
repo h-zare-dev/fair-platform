@@ -454,7 +454,10 @@ test('wrong password and failed operations show safe errors, never zero substitu
   await page.waitForURL('**/dashboard');
   await page.goto('/events');
   await expect(page.locator('.kpis')).toHaveAttribute('aria-busy', 'false');
-  await page.route('**/api/v1/owner/operations/summary?*', (route) =>
+  const counters = page.locator('.kpi .number');
+  await expect(counters).toHaveText(['۰', '۰', '۰', '۰']);
+  const summaryRoute = '**/api/v1/owner/operations/summary?*';
+  await page.route(summaryRoute, (route) =>
     route.fulfill({
       status: 503,
       contentType: 'application/json',
@@ -466,7 +469,29 @@ test('wrong password and failed operations show safe errors, never zero substitu
   await expect(page.getByRole('main').getByRole('alert')).toContainText(
     'تعدادها قابل نمایش نیستند',
   );
-  await expect(page.locator('.kpi .number').first()).toHaveText('—');
+  await expect(counters).toHaveText(['—', '—', '—', '—']);
+  await expect(page.locator('.inbox-progress')).toHaveCount(0);
+  await page.unroute(summaryRoute);
+  await page.getByRole('button', { name: 'تلاش دوباره' }).click();
+  await expect(counters).toHaveText(['۰', '۰', '۰', '۰']);
+  await expect(page.locator('.error-banner')).toHaveCount(0);
+  // The ten-second polling tick must not preempt the request timeout.
+  let release!: () => void;
+  const stalled = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(summaryRoute, () => stalled);
+  try {
+    await page.getByRole('button', { name: 'به‌روزرسانی' }).click();
+    await expect(page.locator('.error-banner')).toContainText(
+      'زمان پاسخ‌گویی تمام شد',
+      { timeout: 16000 },
+    );
+    await expect(counters).toHaveText(['—', '—', '—', '—']);
+  } finally {
+    release();
+    await page.unroute(summaryRoute);
+  }
 });
 
 test('server-rendered login cannot submit a password through a GET URL before hydration', async ({

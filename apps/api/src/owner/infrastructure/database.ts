@@ -25,6 +25,7 @@ import { TelegramMessages1792900000000 } from './telegram-message-migration.js';
 
 import { TelegramSchedule1793000000000 } from './telegram-schedule-migration.js';
 
+import { IssueResolution1793100000000 } from './issue-resolution-migration.js';
 export function createOwnerDataSource(url: string) {
   const database = createDataSource(url);
   database.setOptions({
@@ -50,6 +51,7 @@ export function createOwnerDataSource(url: string) {
       TelegramReports1792800000000,
       TelegramMessages1792900000000,
       TelegramSchedule1793000000000,
+      IssueResolution1793100000000,
     ],
     extra: { max: 10, connectionTimeoutMillis: 5000, statement_timeout: 5000 },
   });

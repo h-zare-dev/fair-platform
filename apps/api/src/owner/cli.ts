@@ -29,6 +29,7 @@ async function main() {
       'migrate-telegram-reports',
       'migrate-telegram-messages',
       'migrate-telegram-schedule',
+      'migrate-issue-resolution',
       'seed',
       'import-private-replay-identities',
       'import-replay-archive',
@@ -50,6 +51,7 @@ async function main() {
       command === 'migrate-gib-review' ||
       command === 'migrate-telegram-reports' ||
       command === 'migrate-telegram-messages' ||
+      command === 'migrate-issue-resolution' ||
       command === 'migrate-telegram-schedule'
     ) {
       const expected =
@@ -59,7 +61,9 @@ async function main() {
             ? 'TelegramReports1792800000000'
             : command === 'migrate-telegram-messages'
               ? 'TelegramMessages1792900000000'
-              : 'TelegramSchedule1793000000000';
+              : command === 'migrate-issue-resolution'
+                ? 'IssueResolution1793100000000'
+                : 'TelegramSchedule1793000000000';
       const applied: { name: string }[] = await db.query(
         'SELECT name FROM migrations',
       );

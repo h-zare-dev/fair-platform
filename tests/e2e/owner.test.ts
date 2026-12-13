@@ -50,7 +50,7 @@ afterAll(async () => {
 });
 beforeEach(async () => {
   await db.query(
-    'TRUNCATE fair_owner_sessions,fair_owner,fair_owner_audit,fair_owner_login_budget,fair_synthetic_seed,pasarguard_ingestion_issues,pasarguard_events,pasarguard_webhook_batches RESTART IDENTITY',
+    'TRUNCATE pasarguard_issue_resolutions,fair_owner_sessions,fair_owner,fair_owner_audit,fair_owner_login_budget,fair_synthetic_seed,pasarguard_ingestion_issues,pasarguard_events,pasarguard_webhook_batches RESTART IDENTITY',
   );
 });
 async function login(cookie?: string) {
@@ -685,6 +685,7 @@ it('additive migrations upgrade prior schema and reverse only in disposable DB',
     await db.query('SELECT schedule FROM fair_telegram_settings WHERE id=1'),
   ).toEqual([{ schedule: {} }]);
   await db.undoLastMigration({ transaction: 'all' });
+  await db.undoLastMigration({ transaction: 'all' });
   // Reverting only the message extension must keep the original outbox.
   await db.undoLastMigration({ transaction: 'all' });
   expect(
@@ -1019,6 +1020,7 @@ it('preserves existing accounting evidence and settings through the schedule upg
     (SELECT jsonb_agg(to_jsonb(d) ORDER BY d.id) FROM fair_telegram_deliveries d) AS deliveries`);
   const original: unknown = await snapshot();
   await db.undoLastMigration({ transaction: 'all' });
+  await db.undoLastMigration({ transaction: 'all' });
   expect(await snapshot()).toEqual(original);
   await db.runMigrations({ transaction: 'all' });
   expect(await snapshot()).toEqual(original);
@@ -1072,7 +1074,67 @@ it('preserves existing accounting evidence and settings through the schedule upg
     periods,
     sendTime: '00:25',
   });
+  await db.undoLastMigration({ transaction: 'all' });
   await expect(db.undoLastMigration({ transaction: 'all' })).rejects.toThrow(
     'SAVED_TELEGRAM_SCHEDULE_EXISTS',
   );
+  await db.runMigrations({ transaction: 'all' });
+});
+
+it('requires owner confirmation and records one decision without queuing a Telegram send', async () => {
+  await store.bootstrap(hash);
+  const cookie = cookieOf(await login());
+  await db.query(`WITH b AS (INSERT INTO pasarguard_webhook_batches(source_instance_id,received_at,payload_hash,event_count,processing_status)
+VALUES ('primary',now()-interval '200 days',repeat('c',64),1,'NORMALIZED') RETURNING id)
+INSERT INTO pasarguard_ingestion_issues(batch_id,batch_index,issue_code,issue_message) SELECT id,0,'INVALID_EVENT','private-marker' FROM b`);
+  const filter = { source: 'primary', window: 'all', issueState: 'open' };
+  const open = await reader.issues(operationFilter(filter, 'issues'));
+  expect(open.rows).toHaveLength(1);
+  expect(JSON.stringify(open)).not.toContain('private-marker');
+  const id = open.rows[0]!.id;
+  const url = '/api/v1/owner/operations/issues/resolve';
+  const payload = {
+    id,
+    decision: 'VERIFIED_NO_ACTION',
+    note: 'Checked test event',
+    confirmed: true,
+  };
+  const send = () =>
+    app.inject({
+      method: 'POST',
+      url,
+      headers: { ...headers, cookie },
+      payload,
+    });
+  expect(
+    (await app.inject({ method: 'POST', url, headers, payload })).statusCode,
+  ).toBe(401);
+  expect(
+    (await app.inject({ method: 'POST', url, headers: { cookie }, payload }))
+      .statusCode,
+  ).toBe(403);
+  expect(
+    (
+      await app.inject({
+        method: 'POST',
+        url,
+        headers: { ...headers, cookie },
+        payload: { ...payload, confirmed: false },
+      })
+    ).statusCode,
+  ).toBe(400);
+  const before = await db.query<{ n: string }[]>(
+    'SELECT count(*) AS n FROM fair_telegram_deliveries',
+  );
+  const replies = await Promise.all([send(), send()]);
+  expect(replies.map((r) => r.statusCode).sort()).toEqual([201, 409]);
+  expect(
+    await db.query('SELECT count(*) AS n FROM fair_telegram_deliveries'),
+  ).toEqual(before);
+  expect(
+    (await reader.issues(operationFilter(filter, 'issues'))).rows,
+  ).toHaveLength(0);
+  expect(
+    await db.query('SELECT actor,decision FROM pasarguard_issue_resolutions'),
+  ).toEqual([{ actor: 'OWNER', decision: payload.decision }]);
 });

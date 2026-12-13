@@ -19,13 +19,14 @@ it('rehearses Telegram-only upgrade on a populated pre-Telegram SHADOW database'
     const migrationClasses = previous.options.migrations;
     if (!Array.isArray(migrationClasses))
       throw new Error('EXPECTED_MIGRATION_LIST');
-    const last = migrationClasses.slice(-3);
+    const last = migrationClasses.slice(-4);
     expect(last.map((m) => (typeof m === 'function' ? m.name : ''))).toEqual([
       'TelegramReports1792800000000',
       'TelegramMessages1792900000000',
       'TelegramSchedule1793000000000',
+      'IssueResolution1793100000000',
     ]);
-    previous.setOptions({ migrations: migrationClasses.slice(0, -3) });
+    previous.setOptions({ migrations: migrationClasses.slice(0, -4) });
     await previous.initialize();
     await previous.runMigrations({ transaction: 'all' });
 
@@ -121,6 +122,7 @@ it('rehearses Telegram-only upgrade on a populated pre-Telegram SHADOW database'
       'TelegramReports1792800000000',
       'TelegramMessages1792900000000',
       'TelegramSchedule1793000000000',
+      'IssueResolution1793100000000',
     ]);
     expect(await snapshot(upgraded, names)).toEqual(before);
     expect(
@@ -135,6 +137,7 @@ it('rehearses Telegram-only upgrade on a populated pre-Telegram SHADOW database'
       { name: 'TelegramReports1792800000000' },
       { name: 'TelegramMessages1792900000000' },
       { name: 'TelegramSchedule1793000000000' },
+      { name: 'IssueResolution1793100000000' },
     ]);
     expect(
       await upgraded.query(

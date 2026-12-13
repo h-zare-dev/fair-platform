@@ -1,5 +1,10 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
+import { EventFilters, outcomes } from './event-filters';
+import { IssueReview, type IssueRow } from './issue-review';
+import { ReportDateRangePicker } from './report-date-range-picker';
+import { reportDateFromJalali } from '../lib/report-calendar';
 import { Icon } from './icon';
 import { OwnerHeader } from './owner-header';
 import { useSystemName } from './system-name';
@@ -16,6 +21,7 @@ interface Summary {
   failedBatches: string;
 }
 interface EventRow {
+  outcome: keyof typeof outcomes;
   id: string;
   action: string;
   accountName: string;
@@ -32,15 +38,6 @@ interface EventRow {
   billingAdminId: string;
   actorStatus: string;
   occurrenceCount: number;
-}
-interface IssueRow {
-  id: string;
-  code: string;
-  message: string;
-  batchIndex: number | null;
-  createdAt: string;
-  receivedAt: string;
-  resolved: boolean;
 }
 interface Page<T> {
   rows: T[];
@@ -64,7 +61,7 @@ const statusNames: Record<string, string> = {
   disabled: 'غیرفعال',
   expired: 'منقضی‌شده',
   limited: 'اتمام حجم',
-  READY_FOR_ACCOUNTING: 'آمادهٔ بررسی حسابداری',
+  READY_FOR_ACCOUNTING: 'معتبر',
   NEEDS_REVIEW: 'نیازمند بررسی',
   IGNORED_NON_FINANCIAL: 'غیرمالی',
   KNOWN: 'شناخته‌شده',
@@ -124,19 +121,44 @@ function DataTable({
 }
 export function Dashboard() {
   const systemName = useSystemName();
-  const [windowRange, setWindowRange] = useState('24h');
-  const [actions, setActions] = useState<string[]>([
-    'user_created',
-    'user_updated',
-    'data_usage_reset',
-  ]);
+  const params = useSearchParams();
+  const openOnly = params.get('issues') === 'open';
+  const at = Date.parse(params.get('at') ?? '');
+  const related =
+    Number.isFinite(at) && at > 0 && at < 8640000000000000 - 60000;
+  const [windowRange, setWindowRange] = useState(
+    openOnly ? 'all' : related ? 'custom' : '24h',
+  );
+  const [custom, setCustom] = useState(
+    related
+      ? 'start=' +
+          new Date(at - 60000).toISOString() +
+          '&end=' +
+          new Date(at + 60000).toISOString()
+      : '',
+  );
+  const [dates, setDates] = useState(['', '']);
+  const [filter, setFilter] = useState(
+    related
+      ? new URLSearchParams({ account: params.get('account') ?? '' }).toString()
+      : '',
+  );
+  const range = new URLSearchParams(windowRange === 'custom' ? custom : '');
+  range.set('window', windowRange);
+  range.set('source', 'primary');
+  const rangeKey = range.toString();
+  const extended = ['all', '6m', '90d', 'custom'].includes(windowRange);
+  const [bounds, setBounds] = useState<{ start: string; end: string } | null>(
+    null,
+  );
+  const [actions, setActions] = useState<string[]>(
+    related && Object.hasOwn(eventNames, params.get('action') ?? '')
+      ? [params.get('action')!]
+      : ['user_created', 'user_updated', 'data_usage_reset'],
+  );
   const actionFilter = actions.join(',');
   const [summary, setSummary] = useState<Summary | null>(null);
   const [events, setEvents] = useState<Page<EventRow>>({
-    rows: [],
-    nextCursor: null,
-  });
-  const [issues, setIssues] = useState<Page<IssueRow>>({
     rows: [],
     nextCursor: null,
   });
@@ -156,43 +178,53 @@ export function Dashboard() {
     refreshing.current = true;
     const abort = new AbortController();
     const timeout = setTimeout(() => abort.abort(), 10000);
-    const query = windowRange + actionFilter + ':' + pageSize;
+    const query = filter + rangeKey + actionFilter + ':' + pageSize;
     if (displayedQuery.current !== query) {
       displayedQuery.current = null;
       setBusy(true);
       setError('');
       setSummary(null);
       setEvents({ rows: [], nextCursor: null });
-      setIssues({ rows: [], nextCursor: null });
+      setBounds(null);
     }
-    const params = new URLSearchParams({
-      window: windowRange,
-      source: 'primary',
-      actions: actionFilter,
-    });
+    const params = new URLSearchParams(rangeKey + '&' + filter);
+    params.set('actions', actionFilter);
     void (async () => {
       try {
+        if (extended) {
+          const e = await request<
+            Page<EventRow> & { start: string; end: string }
+          >(`operations/events?${params}&limit=${pageSize}`, abort.signal);
+          if (abort.signal.aborted) return;
+          setBounds({ start: e.start, end: e.end });
+          setEvents(e);
+          setEventPage(1);
+          setBusy(false);
+          setError('');
+          displayedQuery.current = query;
+          params.set('start', e.start);
+          params.set('end', e.end);
+        }
         const result = await request<Summary>(
           `operations/summary?${params}`,
           abort.signal,
         );
-        params.set('start', result.start);
-        params.set('end', result.end);
-        const [e, i] = await Promise.all([
-          request<Page<EventRow>>(
+        if (abort.signal.aborted) return;
+        if (!extended) {
+          params.set('start', result.start);
+          params.set('end', result.end);
+          const e = await request<Page<EventRow>>(
             `operations/events?${params}&limit=${pageSize}`,
             abort.signal,
-          ),
-          request<Page<IssueRow>>(`operations/issues?${params}`, abort.signal),
-        ]);
-        if (!abort.signal.aborted) {
-          displayedQuery.current = query;
-          setError('');
-          setSummary(result);
-          setEventPage(1);
+          );
+          if (abort.signal.aborted) return;
+          setBounds({ start: result.start, end: result.end });
           setEvents(e);
-          setIssues(i);
+          setEventPage(1);
         }
+        displayedQuery.current = query;
+        setError('');
+        setSummary(result);
       } catch {
         if (!abort.signal.aborted) {
           setSummary(null);
@@ -220,55 +252,51 @@ export function Dashboard() {
       clearTimeout(timeout);
       abort.abort();
     };
-  }, [windowRange, refresh, browsingHistory, actionFilter, pageSize]);
+  }, [
+    windowRange,
+    refresh,
+    browsingHistory,
+    actionFilter,
+    pageSize,
+    filter,
+    extended,
+    rangeKey,
+  ]);
   useEffect(() => {
-    if (browsingHistory || busy || pageBusy) return;
+    if (extended || browsingHistory || busy || pageBusy) return;
     const timer = window.setInterval(() => {
       // A polling tick must not cancel the pending request before its timeout.
       if (!refreshing.current && document.visibilityState === 'visible')
         setRefresh((v) => v + 1);
     }, 10000);
     return () => window.clearInterval(timer);
-  }, [windowRange, browsingHistory, busy, pageBusy]);
-  async function next(kind: 'events' | 'issues', target = eventPage + 1) {
-    const cursor =
-      kind === 'issues'
-        ? issues.nextCursor
-        : target === eventPage + 1
-          ? events.nextCursor
-          : null;
-    if (!summary || pageBusy || (kind === 'issues' && !cursor)) return;
+  }, [windowRange, extended, browsingHistory, busy, pageBusy]);
+  async function next(target = eventPage + 1) {
+    if (!bounds || pageBusy) return;
+    const cursor = target === eventPage + 1 ? events.nextCursor : null;
     setBrowsingHistory(true);
     setPageBusy(true);
     setError('');
-    const params = new URLSearchParams({
-      start: summary.start,
-      end: summary.end,
-      source: 'primary',
-      actions: actionFilter,
-    });
+    const params = new URLSearchParams(rangeKey + '&' + filter);
+    params.set('start', bounds.start);
+    params.set('end', bounds.end);
+    params.set('actions', actionFilter);
+    params.set('limit', String(pageSize));
     if (cursor) params.set('cursor', cursor);
-    if (kind === 'events') {
-      params.set('limit', String(pageSize));
-      if (!cursor) params.set('offset', String((target - 1) * pageSize));
-    }
+    else params.set('offset', String((target - 1) * pageSize));
     try {
-      if (kind === 'events') {
-        setEvents(await request<Page<EventRow>>(`operations/events?${params}`));
-        setEventPage(target);
-      } else
-        setIssues(await request<Page<IssueRow>>(`operations/issues?${params}`));
+      setEvents(await request<Page<EventRow>>(`operations/events?${params}`));
+      setEventPage(target);
     } catch {
       setError('صفحهٔ بعد بارگیری نشد؛ دوباره تلاش کنید.');
     } finally {
       setPageBusy(false);
     }
   }
-  const loaded = !!summary && !busy;
   useEffect(() => {
-    if (loaded && window.location.hash === '#issues')
-      document.getElementById('issues')?.scrollIntoView();
-  }, [loaded]);
+    if (location.hash === '#events' && bounds)
+      document.getElementById('events')?.scrollIntoView();
+  }, [bounds]);
   const cards = [
     [
       'دسته‌های دریافتی',
@@ -344,6 +372,10 @@ export function Dashboard() {
               <option value="24h">۲۴ ساعت گذشته</option>
               <option value="7d">۷ روز گذشته</option>
               <option value="30d">۳۰ روز گذشته</option>
+              <option value="90d">۹۰ روز گذشته</option>
+              <option value="6m">۶ ماه گذشته</option>
+              <option value="all">همه</option>
+              {custom && <option value="custom">بازه دلخواه</option>}
             </select>
           </label>
           <fieldset className="event-action-filter" disabled={pageBusy}>
@@ -378,6 +410,49 @@ export function Dashboard() {
             ))}
           </fieldset>
         </div>
+        <fieldset className="filters" disabled={pageBusy}>
+          <ReportDateRangePicker
+            calendar="jalali"
+            weekStart="SATURDAY"
+            timeZone="Asia/Tehran"
+            from={windowRange === 'custom' ? dates[0] : ''}
+            to={windowRange === 'custom' ? dates[1] : ''}
+            onChange={(from, to) => {
+              setBrowsingHistory(false);
+              setDates([from, to]);
+              if (!from || !to) {
+                setCustom('');
+                setWindowRange('24h');
+                return;
+              }
+              const utc = (v: string) =>
+                Date.parse(reportDateFromJalali(v, 'gregorian') + 'T00:00:00Z');
+              setCustom(
+                new URLSearchParams({
+                  start: new Date(utc(from)).toISOString(),
+                  end: new Date(utc(to) + 86400000).toISOString(),
+                }).toString(),
+              );
+              setWindowRange('custom');
+            }}
+          />
+          <span>تاریخ دریافت به وقت UTC</span>
+        </fieldset>
+        <EventFilters
+          actions={eventNames}
+          codes={issueNames}
+          disabled={pageBusy}
+          apply={(v) => {
+            setBrowsingHistory(false);
+            setFilter(v);
+          }}
+        />
+        {related && filter && (
+          <p>
+            رویدادهای مرتبط با {params.get('account')} در فاصلهٔ یک دقیقه از
+            دریافت خطا
+          </p>
+        )}
         {error && (
           <div className="error-banner" role="alert">
             {error}{' '}
@@ -411,44 +486,53 @@ export function Dashboard() {
             در حال دریافت اطلاعات…
           </p>
         ) : (
-          summary && (
+          (summary || (extended && bounds)) && (
             <>
-              <section
-                className="inbox-progress"
-                aria-label="پیشرفت پردازش رویدادها"
-              >
-                <span>
-                  دسته‌های پردازش‌شده:{' '}
-                  <strong>{formatInteger(summary.processedBatches)}</strong> از{' '}
-                  <strong>{formatInteger(summary.receivedBatches)}</strong>
-                </span>
-                <progress
-                  value={progressPercent(
-                    summary.processedBatches,
-                    summary.receivedBatches,
-                  )}
-                  max={100}
-                  aria-label="درصد تکمیل پردازش دسته‌های انتخاب‌شده"
-                />
-              </section>
-              <p className="range">
-                <span>
-                  دسته‌های در انتظار:{' '}
-                  <strong>{formatInteger(summary.pendingBatches)}</strong>
-                </span>
-                <span>
-                  دسته‌های ناموفق:{' '}
-                  <strong>{formatInteger(summary.failedBatches)}</strong>
-                </span>
-                <span>
-                  رویدادهای تازه پردازش‌شده در ۲۴ ساعت اخیر (زمان سرور):{' '}
-                  <strong>{formatInteger(summary.processedLast24h)}</strong>
-                </span>
-                <span>
-                  از {formatUtc(summary.start)} تا {formatUtc(summary.end)}{' '}
-                  (زمان دریافت دسته‌ها؛ بدون احتساب زمان پایان)
-                </span>
-              </p>
+              {summary && (
+                <>
+                  <section
+                    className="inbox-progress"
+                    aria-label="پیشرفت پردازش رویدادها"
+                  >
+                    <span>
+                      دسته‌های پردازش‌شده:{' '}
+                      <strong>{formatInteger(summary.processedBatches)}</strong>{' '}
+                      از{' '}
+                      <strong>{formatInteger(summary.receivedBatches)}</strong>
+                    </span>
+                    <progress
+                      value={progressPercent(
+                        summary.processedBatches,
+                        summary.receivedBatches,
+                      )}
+                      max={100}
+                      aria-label="درصد تکمیل پردازش دسته‌های انتخاب‌شده"
+                    />
+                  </section>
+                  <p className="range">
+                    <span>
+                      دسته‌های در انتظار:{' '}
+                      <strong>{formatInteger(summary.pendingBatches)}</strong>
+                    </span>
+                    <span>
+                      دسته‌های ناموفق:{' '}
+                      <strong>{formatInteger(summary.failedBatches)}</strong>
+                    </span>
+                    <span>
+                      رویدادهای تازه پردازش‌شده در ۲۴ ساعت اخیر (زمان سرور):{' '}
+                      <strong>{formatInteger(summary.processedLast24h)}</strong>
+                    </span>
+                    <span>
+                      از{' '}
+                      {windowRange === 'all'
+                        ? 'ابتدای سوابق'
+                        : formatUtc(summary.start)}{' '}
+                      تا {formatUtc(summary.end)} (زمان دریافت دسته‌ها؛ بدون
+                      احتساب زمان پایان)
+                    </span>
+                  </p>
+                </>
+              )}
               <div id="events" className="anchor-section">
                 <DataTable
                   title="تاریخچهٔ رویدادهای اخیر"
@@ -461,7 +545,7 @@ export function Dashboard() {
                           'عملیات و کاربر',
                           'زمان رویداد و دریافت',
                           'حجم بسته و مالک',
-                          'وضعیت و انجام‌دهنده',
+                          'حسابداری و انجام‌دهنده',
                           'تعداد تکرار',
                         ].map((h) => (
                           <th key={h}>{h}</th>
@@ -474,8 +558,7 @@ export function Dashboard() {
                           <td>
                             <strong>{translation(e.action, eventNames)}</strong>
                             <small>
-                              <bdi>{e.accountName}</bdi> · شناسهٔ{' '}
-                              {formatInteger(e.externalUserId)} ·{' '}
+                              <bdi>{e.accountName}</bdi> ·{' '}
                               {translation(e.userStatus, statusNames)}
                             </small>
                           </td>
@@ -488,18 +571,20 @@ export function Dashboard() {
                           <td>
                             {formatGiB(e.dataLimitBytes)}
                             <small>
-                              مدیر مالک حساب: <bdi>{e.ownerName}</bdi> (
-                              {formatInteger(e.billingAdminId)})
+                              مدیر مالک حساب: <bdi>{e.ownerName}</bdi>
                             </small>
                           </td>
                           <td>
-                            {translation(e.eventStatus, statusNames)}
+                            {outcomes[e.outcome] ?? 'نامشخص'}
+                            <small>
+                              دریافت · {translation(e.eventStatus, statusNames)}
+                            </small>
                             <small>
                               انجام‌دهنده:{' '}
                               {e.actorName ? (
                                 <bdi>{e.actorName}</bdi>
                               ) : e.actorId ? (
-                                formatInteger(e.actorId)
+                                'نامشخص'
                               ) : (
                                 translation(e.actorStatus, statusNames)
                               )}
@@ -515,8 +600,7 @@ export function Dashboard() {
               <div className="pagination">
                 <span>
                   مرتب‌سازی بر اساس دریافت تاریخی دسته‌ها؛ زمان رویداد در منبع
-                  جداگانه نمایش داده می‌شود. «آمادهٔ حسابداری» به معنی ثبت هزینه
-                  نیست.
+                  جداگانه نمایش داده می‌شود.
                 </span>
               </div>
               <nav className="event-pages" aria-label="صفحه‌بندی رویدادها">
@@ -538,14 +622,16 @@ export function Dashboard() {
                   </select>
                 </label>
                 <span aria-live="polite">
-                  {eventCount
-                    ? `رویداد ${formatInteger((eventPage - 1) * pageSize + 1)} تا ${formatInteger((eventPage - 1) * pageSize + events.rows.length)} از ${formatInteger(eventCount)}`
-                    : '۰ رویداد'}
+                  {!summary
+                    ? 'صفحهٔ ' + formatInteger(eventPage)
+                    : eventCount
+                      ? `رویداد ${formatInteger((eventPage - 1) * pageSize + 1)} تا ${formatInteger((eventPage - 1) * pageSize + events.rows.length)} از ${formatInteger(eventCount)}`
+                      : '۰ رویداد'}
                 </span>
                 <button
                   className="secondary"
                   disabled={pageBusy || eventPage === 1}
-                  onClick={() => void next('events', eventPage - 1)}
+                  onClick={() => void next(eventPage - 1)}
                 >
                   قبلی
                 </button>
@@ -562,7 +648,7 @@ export function Dashboard() {
                         aria-label={`صفحهٔ ${formatInteger(n)}`}
                         aria-current={n === eventPage ? 'page' : undefined}
                         disabled={pageBusy || n === eventPage}
-                        onClick={() => void next('events', n)}
+                        onClick={() => void next(n)}
                       >
                         {formatInteger(n)}
                       </button>
@@ -571,74 +657,188 @@ export function Dashboard() {
                 <button
                   className="secondary"
                   disabled={pageBusy || !events.nextCursor}
-                  onClick={() => void next('events')}
+                  onClick={() => void next()}
                 >
                   رویدادهای بعدی ←
                 </button>
               </nav>
-              <div id="issues" className="anchor-section">
-                <DataTable
-                  title="خطاهای اخیر دریافت داده"
-                  empty={!issues.rows.length}
-                >
-                  <table>
-                    <thead>
-                      <tr>
-                        <th>نوع خطا</th>
-                        <th>زمان دریافت / ثبت خطا (UTC)</th>
-                        <th>شمارهٔ دسته</th>
-                        <th>وضعیت</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {issues.rows.map((i) => (
-                        <tr key={i.id}>
-                          <td>
-                            <strong>{translation(i.code, issueNames)}</strong>
-                            <small>
-                              کد فنی: <span dir="ltr">{i.code}</span>
-                            </small>
-                          </td>
-                          <td>
-                            {formatUtc(i.receivedAt)}
-                            <small>ثبت خطا: {formatUtc(i.createdAt)}</small>
-                          </td>
-                          <td>
-                            {i.batchIndex === null
-                              ? '—'
-                              : formatInteger(i.batchIndex)}
-                          </td>
-                          <td>{i.resolved ? 'برطرف‌شده' : 'باز'}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </DataTable>
-              </div>
-              <div className="pagination">
-                <span>
-                  فقط پیام‌های امن نمایش داده می‌شوند؛ محتوای خام داده‌ها قابل
-                  مشاهده نیست.
-                </span>
-                {issues.nextCursor && (
-                  <button
-                    className="secondary"
-                    disabled={pageBusy}
-                    onClick={() => {
-                      void next('issues');
-                    }}
-                  >
-                    خطاهای بعدی ←
-                  </button>
-                )}
-              </div>
             </>
           )
         )}
+        <Issues
+          key={rangeKey}
+          range={rangeKey}
+          openOnly={openOnly}
+          refresh={refresh}
+          done={() => {
+            setBrowsingHistory(false);
+            setRefresh((v) => v + 1);
+          }}
+        />
         <footer>
           {systemName} · محیط آزمایشی · بدون دریافت وجه یا صدور صورتحساب
         </footer>
       </main>
+    </>
+  );
+}
+
+function Issues({
+  range,
+  openOnly,
+  refresh,
+  done,
+}: {
+  range: string;
+  openOnly: boolean;
+  refresh: number;
+  done: () => void;
+}) {
+  const [filter, setFilter] = useState(openOnly ? 'issueState=open' : '');
+  const [history, setHistory] = useState<string[]>([]);
+  const [issues, setIssues] = useState<Page<IssueRow> | null>(null);
+  const [failed, fail] = useState(false);
+  const [retry, reload] = useState(0);
+  const [pageBusy, setBusy] = useState(false);
+  const tick = history.length ? 0 : refresh;
+  useEffect(() => {
+    const abort = new AbortController();
+    const params = new URLSearchParams(range + '&' + filter);
+    const cursor = history.at(-1);
+    if (cursor) params.set('cursor', cursor);
+    setBusy(true);
+    fail(false);
+    void request<Page<IssueRow>>(
+      'operations/issues?' + params.toString(),
+      AbortSignal.any([abort.signal, AbortSignal.timeout(10000)]),
+    )
+      .then((data) => {
+        if (!abort.signal.aborted) {
+          setIssues(data);
+          if (location.hash === '#issues' && !cursor && tick === 0)
+            document.getElementById('issues')?.scrollIntoView();
+        }
+      })
+      .catch(() => {
+        if (!abort.signal.aborted) fail(true);
+      })
+      .finally(() => {
+        if (!abort.signal.aborted) setBusy(false);
+      });
+    return () => abort.abort();
+  }, [range, filter, history, tick, retry]);
+  return (
+    <>
+      {' '}
+      <div id="issues" className="anchor-section">
+        <EventFilters
+          issues
+          initial={openOnly ? 'open' : ''}
+          disabled={pageBusy}
+          actions={eventNames}
+          codes={issueNames}
+          apply={(v) => {
+            setFilter(v);
+            setHistory([]);
+          }}
+        />
+        {failed ? (
+          <p role="alert">
+            دریافت خطاها ناموفق بود.{' '}
+            <button onClick={() => reload((v) => v + 1)}>تلاش دوباره</button>
+          </p>
+        ) : !issues ? (
+          <p>در حال دریافت خطاها…</p>
+        ) : (
+          <DataTable
+            title="خطاهای اخیر دریافت داده"
+            empty={!issues.rows.length}
+          >
+            <table>
+              <thead>
+                <tr>
+                  <th>نوع خطا</th>
+                  <th>زمان دریافت / ثبت خطا (UTC)</th>
+                  <th>کاربر و عملیات</th>
+                  <th>مالک و انجام‌دهنده</th>
+                  <th>وضعیت</th>
+                  <th>بررسی</th>
+                </tr>
+              </thead>
+              <tbody>
+                {issues.rows.map((i) => (
+                  <tr key={i.id}>
+                    <td>
+                      <strong>{translation(i.code, issueNames)}</strong>
+                      <small>
+                        کد فنی: <span dir="ltr">{i.code}</span>
+                      </small>
+                    </td>
+                    <td>
+                      {formatUtc(i.receivedAt)}
+                      <small>ثبت خطا: {formatUtc(i.createdAt)}</small>
+                    </td>
+                    <td>
+                      {i.accountName || 'قابل تشخیص نیست'}
+                      <small>
+                        {i.action
+                          ? translation(i.action, eventNames)
+                          : 'عملیات نامشخص'}
+                      </small>
+                    </td>
+                    <td>
+                      {i.ownerName || 'نامشخص'}
+                      <small>{i.actorName || 'نامشخص'}</small>
+                    </td>
+                    <td>{i.resolved ? 'برطرف‌شده' : 'باز'}</td>
+                    <td>
+                      <IssueReview
+                        row={i}
+                        title={translation(i.code, issueNames)}
+                        action={
+                          i.action
+                            ? translation(i.action, eventNames)
+                            : 'نامشخص'
+                        }
+                        done={() => {
+                          setHistory([]);
+                          reload((v) => v + 1);
+                          done();
+                        }}
+                      />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </DataTable>
+        )}
+      </div>
+      <div className="pagination">
+        <span>
+          فقط پیام‌های امن نمایش داده می‌شوند؛ محتوای خام داده‌ها قابل مشاهده
+          نیست.
+        </span>
+        {history.length > 0 && (
+          <button
+            disabled={pageBusy}
+            onClick={() => setHistory(history.slice(0, -1))}
+          >
+            خطاهای قبلی
+          </button>
+        )}
+        {issues?.nextCursor && (
+          <button
+            className="secondary"
+            disabled={pageBusy}
+            onClick={() => {
+              setHistory([...history, issues.nextCursor!]);
+            }}
+          >
+            خطاهای بعدی ←
+          </button>
+        )}
+      </div>
     </>
   );
 }

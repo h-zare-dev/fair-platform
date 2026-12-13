@@ -2158,3 +2158,51 @@ button.period-summary {
   white-space: nowrap;
   max-width: 18rem;
 }
+.issue-review {
+  color: var(--ink);
+  background: var(--surface, Canvas);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  width: min(460px, 92vw);
+  margin: auto;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.9;
+  padding: 24px;
+}
+.issue-review::backdrop {
+  background: #030918aa;
+}
+.issue-review form,
+.issue-review label {
+  display: grid;
+  gap: 8px;
+  margin-block: 12px;
+}
+.issue-review textarea {
+  color: inherit;
+  background: transparent;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 12px;
+  font: inherit;
+  min-height: 84px;
+  resize: vertical;
+}
+.issue-review label:has(input) {
+  display: block;
+}
+.more-filters {
+  margin-block: 14px;
+}
+.more-filters summary {
+  cursor: pointer;
+  color: var(--accent-ink);
+  padding: 10px 0;
+}
+.more-filters .filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(185px, 100%), 1fr));
+  align-items: end;
+  min-width: 0;
+}

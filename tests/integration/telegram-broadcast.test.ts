@@ -21,6 +21,7 @@ it('upgrades the outbox and broadcasts exact text under production-like runtime 
     await db.undoLastMigration({ transaction: 'all' });
     await db.undoLastMigration({ transaction: 'all' });
 
+    await db.undoLastMigration({ transaction: 'all' });
     // Existing report and fixed test rows must survive an in-place migration.
     await db.query(
       `INSERT INTO fair_telegram_reports
@@ -48,6 +49,7 @@ it('upgrades the outbox and broadcasts exact text under production-like runtime 
     expect(migrationNames).toEqual([
       'TelegramMessages1792900000000',
       'TelegramSchedule1793000000000',
+      'IssueResolution1793100000000',
     ]);
     expect(await db.query('SELECT body FROM fair_telegram_reports')).toEqual([
       { body: 'original report' },

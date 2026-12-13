@@ -129,6 +129,10 @@ elif [[ "$migration" == telegram-reports ]]; then
   read -r -p 'Apply the reviewed additive Telegram-only migration (never alter existing SHADOW accounting)? [y/N]: ' schema_approval
   [[ "$schema_approval" == [yY] || "$schema_approval" == [yY][eE][sS] ]] || die 'Telegram migration declined.'
   "${new_compose[@]}" run --rm --no-deps -T migrate node dist/owner/cli.js migrate-telegram-reports || die 'Telegram migration failed; operator reconciliation required.'
+elif [[ "$migration" == issue-resolution ]]; then
+  read -r -p 'Add webhook decision history and limited issue resolution grants? [y/N]: ' schema_approval
+  [[ "$schema_approval" == [yY] || "$schema_approval" == [yY][eE][sS] ]] || die 'Webhook review migration declined.'
+  "${new_compose[@]}" run --rm --no-deps -T migrate node dist/owner/cli.js migrate-issue-resolution || die 'Webhook review migration failed.'
 elif [[ "$migration" == telegram-schedule ]]; then
   read -r -p 'Apply the reviewed Telegram schedule migration (adds one settings column)? [y/N]: ' schema_approval
   [[ "$schema_approval" == [yY] || "$schema_approval" == [yY][eE][sS] ]] || die 'Telegram schedule migration declined.'

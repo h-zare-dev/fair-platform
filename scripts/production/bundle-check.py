@@ -92,8 +92,18 @@ def verify(candidate, previous, old_sha, migration_mode=False):
     } and all(old.get(path) == after and new.get(path) == after
               for path, (_, after) in guarded_runtime.items()
               if path not in ('apps/api/src/owner/cli.ts', 'apps/api/src/owner/release-check.ts'))
+    issue_upgrade = changes == {
+        'apps/api/src/owner/cli.ts': ('2eae54dea001c6083069219ce014f171786222a4', '2739f2b515632a97e96b18d3a5dcd846cc7ff2c8'),
+        'apps/api/src/owner/release-check.ts': ('be0ab81ac69f5528f226ad5db1f5b261afcbd108', 'c9e8a7822490f15fe52d7da8239a5132f9f39f61'),
+        'apps/api/src/owner/infrastructure/database.ts': ('ca3239c6fe2c7f7ffdbb4706db49251ef8b4b784', 'd8083e0add475cf6ce18f8c09f0700261973f874'),
+        'apps/api/src/owner/infrastructure/issue-resolution-migration.ts': (None, 'c4383ef7ef39d1611673795e7eef55b1c9f2a4b6'),
+        'docker/production/runtime-grants.sql': ('321c08769a4da9538312dfb0ad5b545a84b37c5f', 'f67f1200fd23f4f822e84bc4945d1b941fa3d1e3'),
+    } and all(old.get(path) == after and new.get(path) == after
+              for path, (_, after) in guarded_runtime.items()
+              if path not in ('apps/api/src/owner/cli.ts', 'apps/api/src/owner/release-check.ts')) and (
+        old.get(prefix+'telegram-schedule-migration.ts') == 'cf30174d9da687d069b88527c812c26b0393c3ba')
     if not old or (changes and not (gib_upgrade or telegram_upgrade or postgres_os_refresh
-                                    or message_upgrade or schedule_upgrade)):
+                                    or message_upgrade or schedule_upgrade or issue_upgrade)):
         raise ValueError('SCHEMA_OR_POSTGRES_CHANGED')
     close_time = None
     for path, expected in old.items():
@@ -112,7 +122,7 @@ def verify(candidate, previous, old_sha, migration_mode=False):
     if migration_mode:
         return ('gib-review' if gib_upgrade else 'telegram-reports' if telegram_upgrade
                 else 'telegram-messages' if message_upgrade
-                else 'telegram-schedule' if schedule_upgrade else 'none')
+                else 'telegram-schedule' if schedule_upgrade else 'issue-resolution' if issue_upgrade else 'none')
     return close_time or ''
 
 

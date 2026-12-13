@@ -63,3 +63,5 @@ GRANT INSERT ON fair_pricing_audit TO fair_owner_runtime;
 GRANT USAGE ON SEQUENCE fair_pricing_plans_id_seq, fair_pricing_rule_versions_id_seq, fair_pricing_assignments_id_seq, fair_pricing_audit_id_seq TO fair_owner_runtime;
 GRANT SELECT ON ALL TABLES IN SCHEMA public TO fair_backup;
 GRANT SELECT ON ALL SEQUENCES IN SCHEMA public TO fair_backup;
+GRANT SELECT,INSERT ON pasarguard_issue_resolutions TO fair_owner_runtime;
+GRANT UPDATE(resolved_at) ON pasarguard_ingestion_issues TO fair_owner_runtime;

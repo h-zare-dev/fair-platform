@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type {
   DataSource,
   EntityManager,
@@ -12,6 +13,7 @@ import {
 import {
   nextCursor,
   type OperationFilter,
+  type Resolution,
   type OperationsReader,
 } from '../application/operations.js';
 const timestamp = (column: string) =>
@@ -24,6 +26,31 @@ const issueMessages: Record<string, string> = {
   DUPLICATE_EVENT: 'Logical event already exists',
   NORMALIZATION_FAILED: 'Batch normalization failed',
 };
+// Projection only. Neither receipt validation nor a missing amount proves a sale.
+const outcome = `CASE
+WHEN v.event_id IS NOT NULL THEN 'MANUAL'
+WHEN l.event_id IS NOT NULL THEN 'PENDING'
+WHEN si.amount_toman IS NOT NULL THEN 'POSTED'
+WHEN si.reason_code IN ('RENEWAL_EVIDENCE','UNCHANGED_OR_DECREASED') OR e.event_status='IGNORED_NON_FINANCIAL' THEN 'NONFINANCIAL'
+WHEN si.reason_code IS NOT NULL THEN 'PENDING'
+WHEN e.event_status='READY_FOR_ACCOUNTING' AND e.action IN ('user_created','user_updated','data_usage_reset','data_reset_by_next')
+AND e.source_enqueued_at >= (SELECT max(window_end) FROM fair_shadow_days WHERE source_instance_id=e.source_instance_id) THEN 'WAITING'
+ELSE 'UNKNOWN' END`;
+function names<T extends ObjectLiteral>(
+  q: SelectQueryBuilder<T>,
+  f: OperationFilter,
+) {
+  for (const [column, value] of Object.entries({
+    username: f.account,
+    billing_admin_username: f.owner,
+    actor_admin_username: f.actor,
+  })) {
+    if (value)
+      q.andWhere(`strpos(lower(e.${column}),lower(:${column}))>0`, {
+        [column]: value,
+      });
+  }
+}
 export class PostgresOwnerOperations implements OperationsReader {
   constructor(private readonly db: DataSource) {}
   private scope<T extends ObjectLiteral>(
@@ -39,7 +66,7 @@ export class PostgresOwnerOperations implements OperationsReader {
     if (f.source) q.andWhere(`${sourceColumn}=:source`, { source: f.source });
     return q;
   }
-  private batchEvents(m: EntityManager, f: OperationFilter) {
+  private batchEvents(m: EntityManager, f: OperationFilter, detail = false) {
     // Count and page events by the historical receipt window of their inbox
     // batch. `e.created_at` is the *new server's* normalization time, which
     // would incorrectly put an entire 30-day replay into today's totals.
@@ -56,6 +83,18 @@ export class PostgresOwnerOperations implements OperationsReader {
       events.andWhere('e.action = ANY(CAST(:actions AS text[]))', {
         actions: f.actions,
       });
+    names(events, f);
+    if (f.userStatus)
+      events.andWhere('e.user_status=:status', { status: f.userStatus });
+    if (f.receipt)
+      events.andWhere('e.event_status=:receipt', { receipt: f.receipt });
+    if (detail || f.outcome)
+      events
+        .leftJoin('fair_shadow_items', 'si', 'si.event_id=e.id')
+        .leftJoin('fair_shadow_late_events', 'l', 'l.event_id=e.id')
+        .leftJoin('fair_shadow_review_events', 'v', 'v.event_id=e.id');
+    if (f.outcome)
+      events.andWhere('(' + outcome + ')=:outcome', { outcome: f.outcome });
     return events;
   }
   async summary(f: OperationFilter) {
@@ -73,7 +112,39 @@ export class PostgresOwnerOperations implements OperationsReader {
             .select('COUNT(*)::text', 'count')
             .getRawOne<{ count: string }>()
         )?.count ?? '0';
-      const receivedBatches = await count(batch());
+      const totals = await batch()
+        .select('count(*)::text', 'receivedBatches')
+        .addSelect(
+          "count(*) FILTER(WHERE b.processing_status='FAILED_RETRYABLE')::text",
+          'failedRetryable',
+        )
+        .addSelect(
+          "count(*) FILTER(WHERE b.processing_status='FAILED_PERMANENT')::text",
+          'failedPermanent',
+        )
+        .addSelect(
+          "count(*) FILTER(WHERE b.processing_status IN ('RECEIVED','NORMALIZING'))::text",
+          'pendingBatches',
+        )
+        .addSelect(
+          "count(*) FILTER(WHERE b.processing_status='NORMALIZED')::text",
+          'processedBatches',
+        )
+        .getRawOne<{
+          receivedBatches: string;
+          failedRetryable: string;
+          failedPermanent: string;
+          pendingBatches: string;
+          processedBatches: string;
+        }>();
+      if (!totals) throw new Error('BATCH_TOTALS_UNAVAILABLE');
+      const {
+        receivedBatches,
+        failedRetryable,
+        failedPermanent,
+        pendingBatches,
+        processedBatches,
+      } = totals;
       const normalizedEvents = await count(this.batchEvents(m, f));
       const recent = m
         .getRepository(EventEntity)
@@ -90,18 +161,6 @@ export class PostgresOwnerOperations implements OperationsReader {
       const processedLast24h = await count(recent);
       const openIngestionIssues = await count(
         this.issueQuery(m, f).andWhere('i.resolved_at IS NULL'),
-      );
-      const failedRetryable = await count(
-        batch().andWhere("b.processing_status='FAILED_RETRYABLE'"),
-      );
-      const failedPermanent = await count(
-        batch().andWhere("b.processing_status='FAILED_PERMANENT'"),
-      );
-      const pendingBatches = await count(
-        batch().andWhere("b.processing_status IN ('RECEIVED','NORMALIZING')"),
-      );
-      const processedBatches = await count(
-        batch().andWhere("b.processing_status='NORMALIZED'"),
       );
       return {
         pendingBatches,
@@ -134,7 +193,7 @@ export class PostgresOwnerOperations implements OperationsReader {
     );
   }
   async events(f: OperationFilter) {
-    const q = this.batchEvents(this.db.manager, f);
+    const q = this.batchEvents(this.db.manager, f, true);
     if (f.offset) q.offset(f.offset);
     if (f.cursor)
       q.andWhere(
@@ -143,6 +202,7 @@ export class PostgresOwnerOperations implements OperationsReader {
       );
     const rows = await q
       .select('e.id::text', 'id')
+      .addSelect(outcome, 'outcome')
       .addSelect('e.action', 'action')
       .addSelect('e.external_user_id::text', 'externalUserId')
       .addSelect('e.username', 'accountName')
@@ -201,9 +261,40 @@ export class PostgresOwnerOperations implements OperationsReader {
         '(b.received_at,i.id)<(CAST(:time AS timestamptz),CAST(:id AS bigint))',
         { time: f.cursor.time, id: f.cursor.id },
       );
+    q.leftJoin('pasarguard_issue_resolutions', 'r', 'r.issue_id=i.id').leftJoin(
+      'pasarguard_events',
+      'e',
+      'e.batch_id=i.batch_id AND e.batch_index=i.batch_index AND e.source_instance_id=b.source_instance_id',
+    );
+    names(q, f);
+    if (f.issueState)
+      q.andWhere(
+        f.issueState === 'open'
+          ? 'i.resolved_at IS NULL'
+          : 'i.resolved_at IS NOT NULL',
+      );
+    if (f.code) q.andWhere('i.issue_code=:code', { code: f.code });
+    if (f.issueAction)
+      q.andWhere('e.action=:action', { action: f.issueAction });
     const rows = await q
       .select('i.id::text', 'id')
       .addSelect('i.issue_code', 'code')
+      .addSelect('e.username', 'accountName')
+      .addSelect('e.billing_admin_username', 'ownerName')
+      .addSelect('e.actor_admin_username', 'actorName')
+      .addSelect('e.action', 'action')
+      .addSelect(
+        "i.issue_message='Non-null next plan requires a verified source mapping'",
+        'nextPlan',
+      )
+      .addSelect(
+        "b.source_instance_id='primary' AND b.processing_status='NORMALIZED' AND i.resolved_at IS NULL",
+        'canResolve',
+      )
+      .addSelect('r.decision', 'decision')
+      .addSelect('r.note', 'note')
+      .addSelect('r.actor', 'reviewer')
+      .addSelect(timestamp('i.resolved_at'), 'resolvedAt')
       .addSelect('i.batch_index', 'batchIndex')
       .addSelect(timestamp('b.received_at'), 'receivedAt')
       .addSelect(timestamp('i.created_at'), 'createdAt')
@@ -236,6 +327,20 @@ export class PostgresOwnerOperations implements OperationsReader {
           ? nextCursor(f, 'issues', last.receivedAt, last.id)
           : null,
     };
+  }
+  async resolveIssue(input: Resolution) {
+    const rows = await this.db.query<{ id: string }[]>(
+      `WITH closed AS (
+UPDATE pasarguard_ingestion_issues i SET resolved_at=now()
+FROM pasarguard_webhook_batches b
+WHERE i.id=$1 AND i.resolved_at IS NULL AND i.batch_id=b.id
+AND b.source_instance_id='primary' AND b.processing_status='NORMALIZED'
+RETURNING i.id)
+INSERT INTO pasarguard_issue_resolutions (id,issue_id,decision,note)
+SELECT $2,id,$3,$4 FROM closed RETURNING id`,
+      [input.id, randomUUID(), input.decision, input.note],
+    );
+    return rows.length === 1;
   }
   async ready(): Promise<void> {
     await Promise.all([

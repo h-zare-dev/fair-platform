@@ -1,3 +1,4 @@
+import { resolutionInput } from './application/operations.js';
 import 'reflect-metadata';
 import {
   Controller,
@@ -660,6 +661,18 @@ export async function createOwnerApi(
     }
     @Get('operations/issues') issues(@Req() req: FastifyRequest) {
       return this.read('issues', req);
+    }
+    @Post('operations/issues/resolve')
+    async resolveIssue(@Req() req: FastifyRequest) {
+      csrf(req);
+      await requireOwner(req);
+      if (!reader.resolveIssue) throw new HttpException('Unavailable', 503);
+      if (!(await reader.resolveIssue(input(resolutionInput, req.body))))
+        throw new HttpException(
+          'Issue no longer open or batch not normalized',
+          409,
+        );
+      return { resolved: true };
     }
     @Get('operations/accounting/dashboard')
     async dashboard(@Req() req: FastifyRequest) {

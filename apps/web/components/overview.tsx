@@ -350,7 +350,7 @@ export function Overview() {
             </span>
             <strong>{fmt(counts.ambiguities ?? '—')}</strong>بررسی ابهامات ←
           </a>
-          <a href="/events#issues">
+          <a href="/events?issues=open#issues">
             <span>
               <Icon name="error" />
               خطاهای باز

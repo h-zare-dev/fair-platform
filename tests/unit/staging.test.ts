@@ -103,3 +103,20 @@ it('rejects ISO year zero before querying PostgreSQL', () => {
     ),
   ).toThrow();
 });
+
+it('freezes historical windows across pages and rejects changed filter scope', () => {
+  const now = new Date('2026-08-31T12:00:00Z');
+  expect(operationFilter({ window: '6m' }, 'events', now).start).toBe(
+    '2026-02-28T12:00:00.000Z',
+  );
+  expect(operationFilter({ window: '90d' }, 'events', now).start).toBe(
+    '2026-06-02T12:00:00.000Z',
+  );
+  const q = { window: 'all', issueState: 'open', source: 'primary' };
+  const f = operationFilter(q, 'issues', now);
+  const cursor = nextCursor(f, 'issues', '2025-01-01T00:00:00Z', '9');
+  expect(operationFilter({ ...q, cursor }, 'issues').end).toBe(f.end);
+  expect(() =>
+    operationFilter({ ...q, cursor, issueState: 'resolved' }, 'issues'),
+  ).toThrow();
+});

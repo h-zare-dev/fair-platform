@@ -43,6 +43,8 @@ SCHEDULE_TRANSITION = {
 }
 
 
+ISSUE_TRANSITION = {'apps/api/src/owner/cli.ts': '2739f2b515632a97e96b18d3a5dcd846cc7ff2c8', 'apps/api/src/owner/release-check.ts': 'c9e8a7822490f15fe52d7da8239a5132f9f39f61', 'apps/api/src/owner/infrastructure/database.ts': 'd8083e0add475cf6ce18f8c09f0700261973f874', 'apps/api/src/owner/infrastructure/issue-resolution-migration.ts': 'c4383ef7ef39d1611673795e7eef55b1c9f2a4b6', 'docker/production/runtime-grants.sql': 'f67f1200fd23f4f822e84bc4945d1b941fa3d1e3'}
+
 class TelegramReleaseGuards(unittest.TestCase):
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
@@ -94,6 +96,7 @@ class TelegramReleaseGuards(unittest.TestCase):
             **RUNTIME_GUARDS,
             **MESSAGE_TRANSITION,
             **SCHEDULE_TRANSITION,
+            **ISSUE_TRANSITION,
         }.items():
             with self.subTest(path=path):
                 blob = (ROOT / path).read_bytes()
@@ -111,6 +114,18 @@ class TelegramReleaseGuards(unittest.TestCase):
                 self.check(before=self.after, after={**after, path: '0' * 40})
         with self.assertRaisesRegex(ValueError, 'SCHEMA_OR_POSTGRES_CHANGED'):
             self.check(before=self.after, after={**after, PREFIX + 'shadow-migration.ts': '0' * 40})
+
+    def test_issue_transition(self):
+        grant = 'docker/production/runtime-grants.sql'
+        before = {**self.after, **MESSAGE_TRANSITION, **SCHEDULE_TRANSITION, grant: '321c08769a4da9538312dfb0ad5b545a84b37c5f'}
+        after = {**before, **ISSUE_TRANSITION}
+        data = (ROOT/grant).read_bytes().split(b'GRANT SELECT,INSERT ON pasarguard_issue_resolutions')[0]
+        (self.old/'docker/production').mkdir(parents=True)
+        (self.old/grant).write_bytes(data)
+        self.assertEqual(self.check(before=before, after=after), 'issue-resolution')
+        for path in ISSUE_TRANSITION:
+            with self.assertRaisesRegex(ValueError, 'SCHEMA_OR_POSTGRES_CHANGED'):
+                self.check(before=before, after={**after, path: '0' * 40})
 
     def test_schedule_migration_is_exact_and_requires_the_messages_schema(self):
         before = {**self.after, **MESSAGE_TRANSITION}

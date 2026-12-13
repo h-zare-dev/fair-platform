@@ -4,7 +4,11 @@ import { WebhookReports } from '../../components/webhook-reports';
 
 export const dynamic = 'force-dynamic';
 
-export default async function ReportsPage() {
+export default async function ReportsPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
   const session = await ownerSession();
   if (session === 'anonymous') redirect('/login');
   if (session === 'unavailable')
@@ -15,5 +19,19 @@ export default async function ReportsPage() {
         <a href="/reports">تلاش دوباره</a>
       </main>
     );
+  const input = await searchParams;
+  const params = new URLSearchParams();
+  for (const [k, v] of Object.entries(input))
+    if (typeof v === 'string') params.set(k, v);
+  const view = params.get('view') ?? '';
+  if (['ambiguities', 'manual', 'blocked'].includes(view)) {
+    params.set('view', view === 'ambiguities' ? 'open' : view);
+    redirect('/accounting/ambiguities?' + params.toString());
+  }
+  if (view === 'nonfinancial') {
+    params.set('view', 'transactions');
+    params.set('effect', 'nonfinancial');
+    redirect('/reports?' + params.toString());
+  }
   return <WebhookReports />;
 }

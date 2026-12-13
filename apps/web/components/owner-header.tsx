@@ -1,7 +1,7 @@
 'use client';
 import { ToastFeedback } from './feedback-toast';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ThemeToggle } from './theme-toggle';
 import { SystemWordmark } from './system-name';
 
@@ -31,6 +31,22 @@ export function OwnerHeader({
 }) {
   const path = usePathname();
   const [open, toggle] = useState(false);
+  const [mini, compact] = useState(false);
+  useEffect(() => {
+    try {
+      compact(localStorage.getItem('fair-mini') === '1');
+    } catch {
+      /* optional */
+    }
+  }, []);
+  function resize(value: boolean) {
+    compact(value);
+    try {
+      localStorage.setItem('fair-mini', value ? '1' : '0');
+    } catch {
+      /* optional */
+    }
+  }
   const fetched = useBadges(!counts);
   const { issues, ambiguities } = counts ?? fetched;
   const [error, setError] = useState('');
@@ -51,10 +67,21 @@ export function OwnerHeader({
   }
   return (
     <>
-      <header className="topbar">
-        <a className="wordmark owner-home-link" href="/dashboard">
-          <SystemWordmark />
-        </a>
+      <header className="topbar" data-mini={mini}>
+        <div className="rail-brand">
+          <button
+            type="button"
+            className="secondary rail-size"
+            title={mini ? 'باز کردن منو' : 'جمع کردن منو'}
+            aria-expanded={!mini}
+            onClick={() => resize(!mini)}
+          >
+            <Icon name="menu" />
+          </button>
+          <a className="wordmark owner-home-link" href="/dashboard">
+            <SystemWordmark />
+          </a>
+        </div>
         <button
           className="secondary v-menu"
           aria-expanded={open}
@@ -71,6 +98,7 @@ export function OwnerHeader({
         >
           <small>نمای کلی</small>
           <a
+            title="داشبورد"
             href="/dashboard"
             aria-current={path === '/dashboard' ? 'page' : undefined}
           >
@@ -78,18 +106,25 @@ export function OwnerHeader({
             داشبورد
           </a>
           <a
+            title="تاریخچه رویدادها"
             href="/events"
             aria-current={path === '/events' ? 'page' : undefined}
           >
             <Icon name="events" />
             تاریخچه رویدادها
-            {issues && issues !== '0' && (
-              <b className="danger-count" aria-label="خطاهای باز">
-                {formatInteger(issues)}
-              </b>
-            )}
-          </a>
+          </a>{' '}
+          {issues && issues !== '0' && (
+            <a
+              href="/events?issues=open#issues"
+              className="danger-count"
+              title="همهٔ خطاهای باز"
+              aria-label="خطاهای باز"
+            >
+              {formatInteger(issues)}
+            </a>
+          )}
           <a
+            title="ابهامات"
             href="/accounting/ambiguities"
             aria-current={
               path === '/accounting/ambiguities' ? 'page' : undefined
@@ -101,50 +136,81 @@ export function OwnerHeader({
               <b className="warning-count">{formatInteger(ambiguities)}</b>
             )}
           </a>
-          <details open={active !== 'settings'}>
-            <summary>
+          <details open={active === 'reports'}>
+            <summary
+              title="گزارش‌ها"
+              onClick={() => {
+                if (mini) resize(false);
+              }}
+            >
               <Icon name="reports" />
               گزارش‌ها
             </summary>
-            {(Object.keys(views) as View[]).map((key) =>
-              select ? (
-                <button
-                  key={key}
-                  type="button"
-                  aria-pressed={key === view}
-                  onClick={() => {
-                    select(key);
-                    toggle(false);
-                  }}
-                >
-                  {views[key]}
-                </button>
-              ) : (
-                <a
-                  key={key}
-                  href={key === 'admins' ? '/reports' : '/reports?view=' + key}
-                >
-                  {views[key]}
-                </a>
-              ),
-            )}
+            {(Object.keys(views) as View[])
+              .filter(
+                (k) =>
+                  ![
+                    'manual',
+                    'nonfinancial',
+                    'ambiguities',
+                    'blocked',
+                  ].includes(k),
+              )
+              .map((key) =>
+                select ? (
+                  <button
+                    key={key}
+                    type="button"
+                    aria-pressed={key === view}
+                    onClick={() => {
+                      select(key);
+                      toggle(false);
+                    }}
+                  >
+                    {views[key]}
+                  </button>
+                ) : (
+                  <a
+                    key={key}
+                    href={
+                      key === 'admins' ? '/reports' : '/reports?view=' + key
+                    }
+                  >
+                    {views[key]}
+                  </a>
+                ),
+              )}
           </details>
-          <small>تنظیمات</small>
-          {(Object.keys(settings) as (keyof typeof settings)[]).map((key) => (
-            <a
-              key={key}
-              href={'/settings/' + key}
-              aria-current={path === '/settings/' + key ? 'page' : undefined}
+          <details open={active === 'settings'}>
+            <summary
+              title="تنظیمات"
+              onClick={() => {
+                if (mini) resize(false);
+              }}
             >
-              <Icon name={key} />
-              {settings[key]}
-            </a>
-          ))}
+              <Icon name="settings" />
+              تنظیمات
+            </summary>
+            {(Object.keys(settings) as (keyof typeof settings)[]).map((key) => (
+              <a
+                key={key}
+                href={'/settings/' + key}
+                aria-current={path === '/settings/' + key ? 'page' : undefined}
+              >
+                <Icon name={key} />
+                {settings[key]}
+              </a>
+            ))}
+          </details>
         </nav>
         <div className="topbar-actions">
           <ThemeToggle />
-          <button className="secondary" onClick={() => void logout()}>
-            خروج از حساب
+          <button
+            className="secondary"
+            title="خروج از حساب"
+            onClick={() => void logout()}
+          >
+            <Icon name="exit" /> خروج از حساب
           </button>
         </div>
       </header>

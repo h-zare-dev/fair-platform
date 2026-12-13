@@ -4,10 +4,10 @@ import { shadowReasons } from '../lib/shadow-reasons';
 import { OwnerHeader } from './owner-header';
 import { ReportAdminFilter } from './report-admin-filter';
 import { ReportDateRangePicker } from './report-date-range-picker';
-import { formatGiB, formatInteger } from '../lib/traffic';
+import { formatUtc, formatGiB, formatInteger } from '../lib/traffic';
 import { TelegramReportRowAction } from './telegram-report-delivery';
 
-import { views, type View } from '../lib/views';
+import { actions, views, type View } from '../lib/views';
 import { Icon } from './icon';
 import {
   reportDateFromJalali,
@@ -16,6 +16,7 @@ import {
 } from '../lib/report-calendar';
 import { useSearchParams } from 'next/navigation';
 type Row = {
+  decidedAt?: string | null;
   totalBytes?: string;
   totalAmount?: string;
   admin: string | null;
@@ -38,14 +39,42 @@ function safeDate(value: string | null) {
     return '';
   }
 }
-export function WebhookReports() {
-  const [calendar, setCalendar] = useState<ReportCalendar>('jalali');
-
+const labels: Record<string, string> = {
+  ...actions,
+  ...shadowReasons,
+  RENEWAL_EVIDENCE: 'شواهد تمدید',
+  UNCHANGED_OR_DECREASED: 'بدون افزایش حجم',
+};
+export function WebhookReports({ manual = false }: { manual?: boolean } = {}) {
   const params = useSearchParams();
   const initial = params.get('view') ?? '';
-  const [view, setView] = useState<View>(
-    Object.hasOwn(views, initial) ? (initial as View) : 'admins',
+  const view = manual
+    ? 'manual'
+    : Object.hasOwn(views, initial)
+      ? (initial as View)
+      : 'admins';
+  return <Report key={params.toString()} view={view} />;
+}
+function Report({ view }: { view: View }) {
+  const params = useSearchParams();
+  const manual = view === 'manual';
+  const [calendar, setCalendar] = useState<ReportCalendar>('jalali');
+  const [effect, setEffect] = useState(
+    manual
+      ? 'reviewed'
+      : view === 'transactions'
+        ? (params.get('effect') ?? '')
+        : '',
   );
+  function setView(key: View, id = admin) {
+    const query = new URLSearchParams({ view: key });
+    if (id) query.set('admin', id);
+    if (from) query.set('from', from);
+    if (to) query.set('to', to);
+    const url = '/reports?' + query.toString();
+    if (manual) location.assign(url);
+    else window.history.pushState(null, '', url);
+  }
   const [admin, setAdmin] = useState(params.get('admin') ?? '');
   const [name, setName] = useState(admin);
   const [from, setFrom] = useState(safeDate(params.get('from')));
@@ -64,6 +93,7 @@ export function WebhookReports() {
     to,
     offset,
     retry,
+    effect,
     search,
     reason,
     action,
@@ -76,11 +106,14 @@ export function WebhookReports() {
   }
   useEffect(() => {
     const controller = new AbortController();
-    const params = new URLSearchParams({ view, offset: String(offset) });
-    if (search && (view === 'admins' || view === 'nonfinancial'))
-      params.set('search', search);
+    const params = new URLSearchParams({
+      view: manual ? 'transactions' : view,
+      offset: String(offset),
+    });
+    if (effect) params.set('effect', effect);
+    if (search) params.set('search', search);
     if (reason && view === 'ambiguities') params.set('reason', reason);
-    if (action && (view === 'transactions' || view === 'blocked'))
+    if (action && (view === 'transactions' || manual || view === 'blocked'))
       params.set('action', action);
     if (admin) params.set('admin', admin);
     if (from) params.set('from', from);
@@ -104,7 +137,20 @@ export function WebhookReports() {
         if (!controller.signal.aborted) setFailed(true);
       });
     return () => controller.abort();
-  }, [view, admin, from, to, offset, retry, search, reason, action, scope]);
+  }, [
+    view,
+    admin,
+    from,
+    to,
+    offset,
+    retry,
+    search,
+    reason,
+    action,
+    scope,
+    effect,
+    manual,
+  ]);
   const period =
     view === 'day' || view === 'week' || view === 'month' ? view : null;
   const details = [
@@ -116,22 +162,80 @@ export function WebhookReports() {
   ].includes(view);
   return (
     <>
-      <OwnerHeader
-        active="reports"
-        view={view}
-        select={(key) => {
-          setView(key);
-          setOffset(0);
-        }}
-      />
-      <main className="dashboard webhook-accounting" dir="rtl">
-        <div className="stage">
-          حسابداری سایه · ارسال دستی تلگرام مستقل از ارسال خودکار
-        </div>
-        <div className="intro">
-          <h1>گزارش‌های جامع حسابداری</h1>
-        </div>
+      {!manual && (
+        <OwnerHeader
+          active="reports"
+          view={view}
+          select={(key) => {
+            setView(key);
+            setOffset(0);
+          }}
+        />
+      )}
+      <div className={manual ? '' : 'dashboard webhook-accounting'} dir="rtl">
+        {!manual && (
+          <>
+            <div className="stage">
+              حسابداری سایه · ارسال دستی تلگرام مستقل از ارسال خودکار
+            </div>
+            <div className="intro">
+              <h1>گزارش‌های جامع حسابداری</h1>
+            </div>
+          </>
+        )}
         <div className="filters">
+          {(manual || view === 'transactions') && (
+            <label>
+              اثر مالی
+              <select
+                value={effect}
+                onChange={(e) => {
+                  setEffect(e.target.value);
+                  setOffset(0);
+                }}
+              >
+                {Object.entries(
+                  manual
+                    ? {
+                        reviewed: 'همهٔ تصمیم‌ها',
+                        zero: 'بدون مبلغ',
+                        positive: 'دارای مبلغ',
+                      }
+                    : {
+                        '': 'همه',
+                        paid: 'دارای مبلغ',
+                        nonfinancial: 'غیرمالی',
+                        renewal: 'شواهد تمدید',
+                        unchanged: 'بدون افزایش حجم',
+                        zero: 'تصمیم دستی بدون مبلغ',
+                        pending: 'دارای ابهام',
+                        waiting: 'در انتظار محاسبه',
+                        cases: 'سوابق ابهام',
+                      },
+                ).map(([v, t]) => (
+                  <option key={v} value={v}>
+                    {t}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          {(manual || view === 'transactions') && (
+            <details>
+              <summary>جست‌وجوی پیشرفته</summary>
+              <input
+                aria-label="نام کاربر یا مدیر"
+                placeholder="نام کاربر یا مدیر"
+                type="search"
+                maxLength={64}
+                value={search}
+                onChange={(e) => {
+                  setSearch(e.target.value);
+                  setOffset(0);
+                }}
+              />
+            </details>
+          )}
           {(view === 'admins' || view === 'nonfinancial') && (
             <label>
               جست‌وجو
@@ -165,7 +269,7 @@ export function WebhookReports() {
               </select>
             </label>
           )}
-          {(view === 'transactions' || view === 'blocked') && (
+          {(view === 'transactions' || manual || view === 'blocked') && (
             <label>
               نوع عملیات
               <select
@@ -176,16 +280,7 @@ export function WebhookReports() {
                 }}
               >
                 <option value="">همهٔ عملیات</option>
-                {Object.entries({
-                  user_created: 'ایجاد',
-                  user_updated: 'ویرایش',
-                  data_usage_reset: 'ریست حجم',
-                  user_deleted: 'حذف',
-                  user_enabled: 'فعال‌سازی',
-                  user_disabled: 'غیرفعال‌سازی',
-                  user_expired: 'انقضا',
-                  user_limited: 'اتمام حجم',
-                }).map(([code, title]) => (
+                {Object.entries(actions).map(([code, title]) => (
                   <option key={code} value={code}>
                     {title}
                   </option>
@@ -240,7 +335,7 @@ export function WebhookReports() {
         )}
         <section className="table-card">
           <div className="section-heading">
-            <h2>صورتحساب وبهوک</h2>
+            <h2>{manual ? 'سوابق تصمیم‌گیری' : 'صورتحساب وبهوک'}</h2>
             <strong>{views[view]}</strong>
             {period && (
               <a className="v-link" href="/settings/telegram">
@@ -287,7 +382,7 @@ export function WebhookReports() {
                             className="secondary"
                             onClick={() => {
                               selectAdmin(row.admin!, row.name || row.admin!);
-                              setView('transactions');
+                              setView('transactions', row.admin!);
                             }}
                           >
                             {row.name || row.admin}
@@ -298,7 +393,17 @@ export function WebhookReports() {
                       </td>
                       {view !== 'admins' && <td>{row.day || '—'}</td>}
                       {details && <td>{row.account || '—'}</td>}
-                      {details && <td>{row.detail || '—'}</td>}
+                      {details && (
+                        <td>
+                          {row.detail
+                            ?.split(' · ')
+                            .map((k) => labels[k] ?? k)
+                            .join(' · ') || '—'}
+                          {row.decidedAt && (
+                            <small>{formatUtc(row.decidedAt)}</small>
+                          )}
+                        </td>
+                      )}
                       <td>{row.bytes === null ? '—' : formatGiB(row.bytes)}</td>
                       <td>
                         {row.amount === null ? '—' : formatInteger(row.amount)}
@@ -352,7 +457,7 @@ export function WebhookReports() {
             </button>
           </div>
         </section>
-      </main>
+      </div>
     </>
   );
 }

@@ -895,6 +895,20 @@ export async function createOwnerApi(
             ]),
             search: z.string().max(64).optional(),
             reason: shadowQuery.shape.reason,
+            effect: z
+              .enum([
+                'paid',
+                'nonfinancial',
+                'renewal',
+                'unchanged',
+                'zero',
+                'pending',
+                'waiting',
+                'reviewed',
+                'positive',
+                'cases',
+              ])
+              .optional(),
             action: z.string().max(64).optional(),
             from: date.optional(),
             to: date.optional(),
@@ -932,12 +946,24 @@ export async function createOwnerApi(
     ) {
       await requireOwner(req);
       if (!shadow) throw new HttpException('Unavailable', 503);
-      const q = input(shadowQuery, req.query);
+      const q = input(
+        shadowQuery.extend({
+          from: shadowQuery.shape.date,
+          to: shadowQuery.shape.date,
+          blocked: z.literal('1').optional(),
+          action: z.string().max(64).optional(),
+        }),
+        req.query,
+      );
       return shadow.ambiguityDays({
         source: q.source ?? null,
         admin: q.admin ?? null,
         reason: q.reason ?? null,
         date: q.date ?? null,
+        from: q.from,
+        to: q.to,
+        blocked: q.blocked === '1',
+        action: q.action,
         limit: q.limit,
         offset: q.offset,
       });
@@ -947,12 +973,24 @@ export async function createOwnerApi(
     ) {
       await requireOwner(req);
       if (!shadow) throw new HttpException('Unavailable', 503);
-      const q = input(shadowQuery, req.query);
+      const q = input(
+        shadowQuery.extend({
+          from: shadowQuery.shape.date,
+          to: shadowQuery.shape.date,
+          blocked: z.literal('1').optional(),
+          action: z.string().max(64).optional(),
+        }),
+        req.query,
+      );
       return shadow.ambiguities({
         source: q.source ?? null,
         admin: q.admin ?? null,
         reason: q.reason ?? null,
         date: q.date ?? null,
+        from: q.from,
+        to: q.to,
+        blocked: q.blocked === '1',
+        action: q.action,
         limit: q.limit,
         offset: q.offset,
       });

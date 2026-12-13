@@ -1,4 +1,7 @@
 const paths = {
+  settings:
+    'M3 7h5m4 0h9M3 17h10m4 0h4M8 7a2 2 0 1 0 4 0a2 2 0 1 0-4 0M13 17a2 2 0 1 0 4 0a2 2 0 1 0-4 0',
+  exit: 'M10 3H4v18h6M9 12h12m-5-5 5 5-5 5',
   dashboard: 'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
   events: 'M3 10a9 9 0 1 1 1 7 M3 4v6h6 M12 7v5l4 2',
   ambiguities:

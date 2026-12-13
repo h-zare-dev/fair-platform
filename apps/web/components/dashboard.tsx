@@ -149,9 +149,11 @@ export function Dashboard() {
   const pages = Math.max(1, Math.ceil(eventCount / pageSize));
   const [pageBusy, setPageBusy] = useState(false);
   const [browsingHistory, setBrowsingHistory] = useState(false);
+  const refreshing = useRef(false);
   const displayedQuery = useRef<string | null>(null);
   useEffect(() => {
     if (browsingHistory) return;
+    refreshing.current = true;
     const abort = new AbortController();
     const timeout = setTimeout(() => abort.abort(), 10000);
     const query = windowRange + actionFilter + ':' + pageSize;
@@ -198,17 +200,22 @@ export function Dashboard() {
         }
       } finally {
         clearTimeout(timeout);
-        if (!abort.signal.aborted) setBusy(false);
+        if (!abort.signal.aborted) {
+          refreshing.current = false;
+          setBusy(false);
+        }
       }
     })();
     // Report a bounded timeout rather than leaving loading active indefinitely.
     const onAbort = () => {
+      refreshing.current = false;
       setSummary(null);
       setBusy(false);
       setError('زمان پاسخ‌گویی تمام شد. لطفاً دوباره تلاش کنید.');
     };
     abort.signal.addEventListener('abort', onAbort);
     return () => {
+      refreshing.current = false;
       abort.signal.removeEventListener('abort', onAbort);
       clearTimeout(timeout);
       abort.abort();
@@ -217,7 +224,9 @@ export function Dashboard() {
   useEffect(() => {
     if (browsingHistory || busy || pageBusy) return;
     const timer = window.setInterval(() => {
-      if (document.visibilityState === 'visible') setRefresh((v) => v + 1);
+      // A polling tick must not cancel the pending request before its timeout.
+      if (!refreshing.current && document.visibilityState === 'visible')
+        setRefresh((v) => v + 1);
     }, 10000);
     return () => window.clearInterval(timer);
   }, [windowRange, browsingHistory, busy, pageBusy]);

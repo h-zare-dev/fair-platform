@@ -58,6 +58,7 @@ function explainSyncError(code: string): string {
 }
 
 export function TelegramSettings() {
+  const [tab, setTab] = useState(0);
   const [settings, setSettings] = useState<Status | null>(null);
   const [schedule, setSchedule] = useState<Pick<
     Status,
@@ -177,7 +178,19 @@ export function TelegramSettings() {
 
   return (
     <section className="table-card" dir="rtl" aria-label="تنظیمات تلگرام">
-      <h2>مدیریت ارسال تلگرام</h2>
+      <nav className="v-tabs" aria-label="بخش‌های تلگرام">
+        {['زمان‌بندی', 'وضعیت و ارسال', 'مقصد مدیران'].map((title, i) => (
+          <button
+            type="button"
+            key={title}
+            aria-pressed={tab === i}
+            className={tab === i ? '' : 'secondary'}
+            onClick={() => setTab(i)}
+          >
+            {title}
+          </button>
+        ))}
+      </nav>
       <p className="muted">
         زمان‌ها را به وقت تهران تنظیم کنید. گزارش‌ها به‌صورت پیش‌فرض خودکار
         ارسال نمی‌شوند. حتی وقتی ارسال خودکار خاموش است، فقط با دکمهٔ مشخص
@@ -186,495 +199,506 @@ export function TelegramSettings() {
       </p>
       {settings && (
         <>
-          <div className="filters">
-            <label>
-              <input
-                type="checkbox"
-                checked={settings.enabled}
-                disabled={busy}
-                onChange={(e) => {
-                  const enabled = e.target.checked;
+          <div hidden={tab !== 0}>
+            <div className="filters">
+              <label>
+                <input
+                  type="checkbox"
+                  checked={settings.enabled}
+                  disabled={busy}
+                  onChange={(e) => {
+                    const enabled = e.target.checked;
+                    if (
+                      enabled &&
+                      !window.confirm(
+                        `ارسال خودکار از دوره‌های بعد از امروز، ساعت ${settings.sendTime} به وقت تهران فعال می‌شود.\n\nارسال همان دوره‌ها در ربات قبلی باید متوقف شده باشد. ادامه می‌دهید؟`,
+                      )
+                    )
+                      return;
+                    void send(
+                      'settings',
+                      {
+                        enabled,
+                        copyToManagement: settings.copyToManagement,
+                      },
+                      () =>
+                        enabled
+                          ? 'ارسال خودکار برای دوره‌های آینده فعال شد.'
+                          : 'ارسال خودکار خاموش شد؛ گزارش‌های معوق خودکار لغو شدند، ارسال دستی همچنان ممکن است.',
+                    );
+                  }}
+                />
+                فعال‌سازی ارسال خودکار
+              </label>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={settings.copyToManagement}
+                  disabled={busy}
+                  onChange={(e) =>
+                    void send(
+                      'settings',
+                      {
+                        enabled: settings.enabled,
+                        copyToManagement: e.target.checked,
+                      },
+                      () => 'تنظیم کپی مدیریتی ذخیره شد.',
+                    )
+                  }
+                />
+                کپی صورت‌حساب مدیران به گروه مدیریت
+              </label>
+            </div>
+            {schedule && (
+              <form
+                className="filters"
+                onSubmit={(event) => {
+                  event.preventDefault();
                   if (
-                    enabled &&
+                    settings.enabled &&
+                    (['day', 'week', 'month'] as const).some(
+                      (period) =>
+                        schedule.periods[period] && !settings.periods[period],
+                    ) &&
                     !window.confirm(
-                      `ارسال خودکار از دوره‌های بعد از امروز، ساعت ${settings.sendTime} به وقت تهران فعال می‌شود.\n\nارسال همان دوره‌ها در ربات قبلی باید متوقف شده باشد. ادامه می‌دهید؟`,
+                      'ارسال زمان‌بندی‌شدهٔ دوره‌های تازه در ربات قبلی متوقف شده است؟',
                     )
                   )
                     return;
                   void send(
                     'settings',
                     {
-                      enabled,
+                      enabled: settings.enabled,
                       copyToManagement: settings.copyToManagement,
+                      ...schedule,
                     },
-                    () =>
-                      enabled
-                        ? 'ارسال خودکار برای دوره‌های آینده فعال شد.'
-                        : 'ارسال خودکار خاموش شد؛ گزارش‌های معوق خودکار لغو شدند، ارسال دستی همچنان ممکن است.',
+                    () => 'زمان‌بندی ذخیره شد.',
                   );
                 }}
-              />
-              فعال‌سازی ارسال خودکار
-            </label>
-            <label>
-              <input
-                type="checkbox"
-                checked={settings.copyToManagement}
+              >
+                {(
+                  [
+                    ['day', 'روزانه'],
+                    ['week', 'هفتگی'],
+                    ['month', 'ماهانه'],
+                  ] as const
+                ).map(([period, label]) => (
+                  <label key={period}>
+                    <input
+                      type="checkbox"
+                      checked={schedule.periods[period]}
+                      disabled={busy}
+                      onChange={(event) =>
+                        setSchedule({
+                          ...schedule,
+                          periods: {
+                            ...schedule.periods,
+                            [period]: event.target.checked,
+                          },
+                        })
+                      }
+                    />
+                    ارسال {label}
+                  </label>
+                ))}
+                {(
+                  [
+                    ['closeTime', 'ساعت بستن حساب'],
+                    ['syncTime', 'ساعت همگام‌سازی مدیران'],
+                    ['sendTime', 'ساعت ارسال گزارش'],
+                  ] as const
+                ).map(([field, label]) => (
+                  <label key={field}>
+                    {label}
+                    <input
+                      type="time"
+                      required
+                      dir="ltr"
+                      value={schedule[field]}
+                      disabled={busy}
+                      onChange={(event) =>
+                        setSchedule({
+                          ...schedule,
+                          [field]: event.target.value,
+                        })
+                      }
+                    />
+                  </label>
+                ))}
+                <button type="submit" disabled={busy}>
+                  ذخیرهٔ زمان‌بندی
+                </button>
+              </form>
+            )}
+          </div>
+          <div hidden={tab !== 1}>
+            <p>
+              ربات: {settings.botConfigured ? 'توکن تنظیم‌شده' : 'بدون توکن'} ·
+              وضعیت اتصال:{' '}
+              {settings.connection.state === 'CONNECTED'
+                ? `متصل (@${settings.connection.username ?? ''})`
+                : settings.connection.state === 'FAILED'
+                  ? 'ناموفق؛ تست اتصال را تکرار کنید'
+                  : 'هنوز تست نشده'}{' '}
+              · گروه مدیریت:{' '}
+              {settings.managementConfigured ? 'تنظیم‌شده' : 'تنظیم‌نشده'} ·
+              تعداد مدیر: {settings.recipients.toLocaleString('fa-IR')}
+            </p>
+            <p>
+              زمان همگام‌سازی: <b dir="ltr">{settings.syncTime}</b> · ارسال:{' '}
+              <b dir="ltr">{settings.sendTime}</b> · آخرین همگام‌سازی:{' '}
+              {settings.lastSync
+                ? new Date(settings.lastSync).toLocaleString('fa-IR')
+                : 'هرگز'}
+            </p>
+            {!settings.enabled && (
+              <p role="status" className="muted">
+                حالت آزمایشی: ارسال خودکار غیرفعال است. تست اتصال و همگام‌سازی
+                هیچ پیام تلگرامی به مدیران نمی‌فرستند. ارسال دستی و پیام همگانی
+                فقط پس از اقدام صریح شما انجام می‌شوند.
+              </p>
+            )}
+            {Object.keys(settings.lastTestDelivery).length > 0 && (
+              <p role="status">
+                آخرین تست همگانی: موفق {settings.lastTestDelivery.SENT ?? 0} ·
+                در صف{' '}
+                {(settings.lastTestDelivery.PENDING ?? 0) +
+                  (settings.lastTestDelivery.RETRY ?? 0) +
+                  (settings.lastTestDelivery.SENDING ?? 0)}{' '}
+                · ناموفق {settings.lastTestDelivery.FAILED ?? 0}
+              </p>
+            )}
+            {settings.lastBroadcastDelivery &&
+              Object.keys(settings.lastBroadcastDelivery).length > 0 && (
+                <p role="status">
+                  آخرین پیام همگانی: موفق{' '}
+                  {settings.lastBroadcastDelivery.SENT ?? 0} · در صف{' '}
+                  {(settings.lastBroadcastDelivery.PENDING ?? 0) +
+                    (settings.lastBroadcastDelivery.RETRY ?? 0) +
+                    (settings.lastBroadcastDelivery.SENDING ?? 0)}{' '}
+                  · ناموفق {settings.lastBroadcastDelivery.FAILED ?? 0}
+                </p>
+              )}
+            {settings.lastSyncError && (
+              <p role="alert">
+                خطای همگام‌سازی: {explainSyncError(settings.lastSyncError)}
+              </p>
+            )}
+            <div className="webhook-copy-actions">
+              <button
+                className="secondary"
                 disabled={busy}
-                onChange={(e) =>
-                  void send(
-                    'settings',
-                    {
-                      enabled: settings.enabled,
-                      copyToManagement: e.target.checked,
-                    },
-                    () => 'تنظیم کپی مدیریتی ذخیره شد.',
+                onClick={() =>
+                  void refresh().catch(() =>
+                    notify('به‌روزرسانی ناموفق بود.', 'error'),
                   )
                 }
-              />
-              کپی صورت‌حساب مدیران به گروه مدیریت
-            </label>
+              >
+                به‌روزرسانی وضعیت
+              </button>
+              <button
+                disabled={busy || !settings.botConfigured}
+                onClick={() =>
+                  void send(
+                    'connection-test',
+                    {},
+                    (d) =>
+                      `اتصال موفق به @${typeof d.username === 'string' ? d.username : 'unknown'}`,
+                  )
+                }
+              >
+                تست اتصال ربات
+              </button>
+              <button
+                disabled={busy || !settings.sourceConfigured}
+                onClick={() =>
+                  void send(
+                    'sync',
+                    {},
+                    (d) => `آیدی ${Number(d.count ?? 0)} مدیر بررسی شد.`,
+                  )
+                }
+              >
+                همگام‌سازی دستی
+              </button>
+              <button
+                disabled={busy || !settings.botConfigured || !recipients.length}
+                onClick={() => {
+                  setComposer(true);
+                  setPreview(null);
+                }}
+              >
+                ارسال پیام به همه مدیران
+              </button>
+            </div>
+            {composer && (
+              <section aria-label="ارسال پیام همگانی" className="table-card">
+                <h3>ارسال پیام همگانی</h3>
+                <p className="muted">
+                  پیام به مقصدهای یکتای مدیران فعال (شخصی یا گروه) ارسال می‌شود.
+                  مقصد مدیریتی جایگزین مدیر بدون آیدی نمی‌شود.
+                </p>
+                <label htmlFor="broadcast-message">متن پیام</label>
+                <textarea
+                  id="broadcast-message"
+                  dir="auto"
+                  rows={7}
+                  maxLength={3900}
+                  value={message}
+                  disabled={busy}
+                  onChange={(e) => {
+                    setMessage(e.target.value);
+                    setPreview(null);
+                  }}
+                  placeholder="متن اطلاعیه را وارد کنید…"
+                  style={{ width: '100%', resize: 'vertical' }}
+                />
+                <p className="muted">
+                  {message.length.toLocaleString('fa-IR')} / ۳۹۰۰
+                </p>
+                {preview && (
+                  <div role="status">
+                    <p>
+                      {preview.recipients.toLocaleString('fa-IR')} مقصد ·{' '}
+                      {preview.missing.toLocaleString('fa-IR')} مدیر بدون مقصد
+                    </p>
+                    <p style={{ whiteSpace: 'pre-wrap' }} dir="auto">
+                      {message}
+                    </p>
+                  </div>
+                )}
+                <div className="webhook-copy-actions">
+                  <button
+                    disabled={busy || !message.trim()}
+                    onClick={() => {
+                      setPreview(null);
+                      void send(
+                        'broadcast/preview',
+                        { message },
+                        (d) => {
+                          if (
+                            typeof d.confirmationToken !== 'string' ||
+                            typeof d.recipients !== 'number' ||
+                            typeof d.missing !== 'number'
+                          )
+                            throw new Error('پیش‌نمایش نامعتبر است.');
+                          setPreview({
+                            confirmationToken: d.confirmationToken,
+                            recipients: d.recipients,
+                            missing: d.missing,
+                          });
+                          return 'پیش‌نمایش آماده است؛ پیامی ارسال نشده است.';
+                        },
+                        false,
+                      );
+                    }}
+                  >
+                    بررسی مقصدها و پیش‌نمایش
+                  </button>
+                  <button
+                    disabled={busy || !preview?.recipients}
+                    onClick={() => {
+                      if (
+                        !preview ||
+                        !window.confirm(
+                          `ارسال واقعی این پیام به ${preview.recipients.toLocaleString('fa-IR')} مقصد تأیید شود؟`,
+                        )
+                      )
+                        return;
+                      void send(
+                        'broadcast',
+                        {
+                          message,
+                          confirmationToken: preview.confirmationToken,
+                        },
+                        (d) => {
+                          setComposer(false);
+                          setMessage('');
+                          setPreview(null);
+                          return `پیام برای ${Number(d.queued ?? 0)} مقصد در صف قرار گرفت؛ ${Number(d.missing ?? 0)} مدیر بدون مقصد.`;
+                        },
+                      );
+                    }}
+                  >
+                    تأیید و ارسال پیام
+                  </button>
+                  <button
+                    className="secondary"
+                    disabled={busy}
+                    onClick={() => {
+                      setComposer(false);
+                      setPreview(null);
+                    }}
+                  >
+                    انصراف
+                  </button>
+                </div>
+              </section>
+            )}
           </div>
-          {schedule && (
+        </>
+      )}
+      <div hidden={tab !== 2}>
+        <h3>مقصد تلگرام مدیران</h3>
+        <p className="muted">
+          مقصد دستی بر آیدی پاسارگارد اولویت دارد؛ مقصد نهایی پیش از ارسال قابل
+          بررسی است.
+        </p>
+        <div className="table-scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>مدیر</th>
+                <th>آیدی پاسارگارد</th>
+                <th>مقصد نهایی</th>
+                <th>مقصد دستی</th>
+                <th>وضعیت آخرین پیام</th>
+                <th>ارسال</th>
+              </tr>
+            </thead>
+            <tbody>
+              {recipients.map((a) => {
+                const chatId = a.manualChatId || a.syncedChatId;
+                return (
+                  <tr key={a.adminId}>
+                    <td>
+                      {a.username}
+                      {a.disabled ? ' (غیرفعال)' : ''}
+                    </td>
+                    <td dir="ltr">{a.syncedChatId ?? '—'}</td>
+                    <td dir="ltr">{a.effectiveChatId ?? '—'}</td>
+                    <td>
+                      <div className="manager-destination-edit">
+                        <input
+                          aria-label={`مقصد دستی ${a.username}`}
+                          dir="ltr"
+                          value={edits[a.adminId] ?? ''}
+                          onChange={(e) =>
+                            setEdits((values) => ({
+                              ...values,
+                              [a.adminId]: e.target.value,
+                            }))
+                          }
+                          disabled={busy}
+                          placeholder="پیش‌فرض پاسارگارد"
+                        />
+                        <button
+                          className="secondary"
+                          disabled={busy}
+                          onClick={() =>
+                            void send(
+                              'override',
+                              {
+                                adminId: a.adminId,
+                                chatId: edits[a.adminId]?.trim() || null,
+                              },
+                              () => `آیدی ${a.username} ذخیره شد.`,
+                            )
+                          }
+                        >
+                          ذخیره
+                        </button>
+                      </div>
+                    </td>
+                    <td className="telegram-row-status">
+                      {telegramDeliveryLabels[a.messageStatus ?? ''] ??
+                        a.messageStatus ??
+                        '—'}
+                      {a.messageError ? ` · ${a.messageError}` : ''}
+                    </td>
+                    <td>
+                      <button
+                        className="secondary"
+                        disabled={
+                          busy ||
+                          !settings?.botConfigured ||
+                          a.disabled ||
+                          !chatId
+                        }
+                        onClick={() => {
+                          if (!chatId) return;
+                          setTarget({
+                            adminId: a.adminId,
+                            username: a.username,
+                            chatId,
+                          });
+                          setDirectMessage('');
+                          dialog.current?.showModal();
+                        }}
+                      >
+                        ارسال پیام
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+        <dialog
+          ref={dialog}
+          className="manager-message-dialog"
+          aria-labelledby="manager-message-title"
+          onClose={() => setTarget(null)}
+          onCancel={(event) => {
+            if (busy) event.preventDefault();
+          }}
+        >
+          {target && (
             <form
-              className="filters"
               onSubmit={(event) => {
                 event.preventDefault();
-                if (
-                  settings.enabled &&
-                  (['day', 'week', 'month'] as const).some(
-                    (period) =>
-                      schedule.periods[period] && !settings.periods[period],
-                  ) &&
-                  !window.confirm(
-                    'ارسال زمان‌بندی‌شدهٔ دوره‌های تازه در ربات قبلی متوقف شده است؟',
-                  )
-                )
-                  return;
+                if (busy || !directMessage.trim()) return;
                 void send(
-                  'settings',
+                  'message-one',
                   {
-                    enabled: settings.enabled,
-                    copyToManagement: settings.copyToManagement,
-                    ...schedule,
+                    adminId: target.adminId,
+                    chatId: target.chatId,
+                    message: directMessage,
                   },
-                  () => 'زمان‌بندی ذخیره شد.',
+                  () => {
+                    dialog.current?.close();
+                    return `پیام برای ${target.username} در صف قرار گرفت.`;
+                  },
                 );
               }}
             >
-              {(
-                [
-                  ['day', 'روزانه'],
-                  ['week', 'هفتگی'],
-                  ['month', 'ماهانه'],
-                ] as const
-              ).map(([period, label]) => (
-                <label key={period}>
-                  <input
-                    type="checkbox"
-                    checked={schedule.periods[period]}
-                    disabled={busy}
-                    onChange={(event) =>
-                      setSchedule({
-                        ...schedule,
-                        periods: {
-                          ...schedule.periods,
-                          [period]: event.target.checked,
-                        },
-                      })
-                    }
-                  />
-                  ارسال {label}
-                </label>
-              ))}
-              {(
-                [
-                  ['closeTime', 'ساعت بستن حساب'],
-                  ['syncTime', 'ساعت همگام‌سازی مدیران'],
-                  ['sendTime', 'ساعت ارسال گزارش'],
-                ] as const
-              ).map(([field, label]) => (
-                <label key={field}>
-                  {label}
-                  <input
-                    type="time"
-                    required
-                    dir="ltr"
-                    value={schedule[field]}
-                    disabled={busy}
-                    onChange={(event) =>
-                      setSchedule({ ...schedule, [field]: event.target.value })
-                    }
-                  />
-                </label>
-              ))}
-              <button type="submit" disabled={busy}>
-                ذخیرهٔ زمان‌بندی
-              </button>
-            </form>
-          )}
-          <p>
-            ربات: {settings.botConfigured ? 'توکن تنظیم‌شده' : 'بدون توکن'} ·
-            وضعیت اتصال:{' '}
-            {settings.connection.state === 'CONNECTED'
-              ? `متصل (@${settings.connection.username ?? ''})`
-              : settings.connection.state === 'FAILED'
-                ? 'ناموفق؛ تست اتصال را تکرار کنید'
-                : 'هنوز تست نشده'}{' '}
-            · گروه مدیریت:{' '}
-            {settings.managementConfigured ? 'تنظیم‌شده' : 'تنظیم‌نشده'} · تعداد
-            مدیر: {settings.recipients.toLocaleString('fa-IR')}
-          </p>
-          <p>
-            زمان همگام‌سازی: <b dir="ltr">{settings.syncTime}</b> · ارسال:{' '}
-            <b dir="ltr">{settings.sendTime}</b> · آخرین همگام‌سازی:{' '}
-            {settings.lastSync
-              ? new Date(settings.lastSync).toLocaleString('fa-IR')
-              : 'هرگز'}
-          </p>
-          {!settings.enabled && (
-            <p role="status" className="muted">
-              حالت آزمایشی: ارسال خودکار غیرفعال است. تست اتصال و همگام‌سازی هیچ
-              پیام تلگرامی به مدیران نمی‌فرستند. ارسال دستی و پیام همگانی فقط پس
-              از اقدام صریح شما انجام می‌شوند.
-            </p>
-          )}
-          {Object.keys(settings.lastTestDelivery).length > 0 && (
-            <p role="status">
-              آخرین تست همگانی: موفق {settings.lastTestDelivery.SENT ?? 0} · در
-              صف{' '}
-              {(settings.lastTestDelivery.PENDING ?? 0) +
-                (settings.lastTestDelivery.RETRY ?? 0) +
-                (settings.lastTestDelivery.SENDING ?? 0)}{' '}
-              · ناموفق {settings.lastTestDelivery.FAILED ?? 0}
-            </p>
-          )}
-          {settings.lastBroadcastDelivery &&
-            Object.keys(settings.lastBroadcastDelivery).length > 0 && (
-              <p role="status">
-                آخرین پیام همگانی: موفق{' '}
-                {settings.lastBroadcastDelivery.SENT ?? 0} · در صف{' '}
-                {(settings.lastBroadcastDelivery.PENDING ?? 0) +
-                  (settings.lastBroadcastDelivery.RETRY ?? 0) +
-                  (settings.lastBroadcastDelivery.SENDING ?? 0)}{' '}
-                · ناموفق {settings.lastBroadcastDelivery.FAILED ?? 0}
-              </p>
-            )}
-          {settings.lastSyncError && (
-            <p role="alert">
-              خطای همگام‌سازی: {explainSyncError(settings.lastSyncError)}
-            </p>
-          )}
-          <div className="webhook-copy-actions">
-            <button
-              className="secondary"
-              disabled={busy}
-              onClick={() =>
-                void refresh().catch(() =>
-                  notify('به‌روزرسانی ناموفق بود.', 'error'),
-                )
-              }
-            >
-              به‌روزرسانی وضعیت
-            </button>
-            <button
-              disabled={busy || !settings.botConfigured}
-              onClick={() =>
-                void send(
-                  'connection-test',
-                  {},
-                  (d) =>
-                    `اتصال موفق به @${typeof d.username === 'string' ? d.username : 'unknown'}`,
-                )
-              }
-            >
-              تست اتصال ربات
-            </button>
-            <button
-              disabled={busy || !settings.sourceConfigured}
-              onClick={() =>
-                void send(
-                  'sync',
-                  {},
-                  (d) => `آیدی ${Number(d.count ?? 0)} مدیر بررسی شد.`,
-                )
-              }
-            >
-              همگام‌سازی دستی
-            </button>
-            <button
-              disabled={busy || !settings.botConfigured || !recipients.length}
-              onClick={() => {
-                setComposer(true);
-                setPreview(null);
-              }}
-            >
-              ارسال پیام به همه مدیران
-            </button>
-          </div>
-          {composer && (
-            <section aria-label="ارسال پیام همگانی" className="table-card">
-              <h3>ارسال پیام همگانی</h3>
+              <h3 id="manager-message-title">
+                ارسال پیام به {target.username}
+              </h3>
               <p className="muted">
-                پیام به مقصدهای یکتای مدیران فعال (شخصی یا گروه) ارسال می‌شود.
-                مقصد مدیریتی جایگزین مدیر بدون آیدی نمی‌شود.
+                مقصد تلگرام <bdi>{target.chatId}</bdi>
               </p>
-              <label htmlFor="broadcast-message">متن پیام</label>
+              <label htmlFor="manager-message">متن پیام اختصاصی</label>
               <textarea
-                id="broadcast-message"
-                dir="auto"
-                rows={7}
+                id="manager-message"
+                rows={6}
                 maxLength={3900}
-                value={message}
+                required
                 disabled={busy}
-                onChange={(e) => {
-                  setMessage(e.target.value);
-                  setPreview(null);
-                }}
-                placeholder="متن اطلاعیه را وارد کنید…"
-                style={{ width: '100%', resize: 'vertical' }}
+                value={directMessage}
+                onChange={(event) => setDirectMessage(event.target.value)}
               />
-              <p className="muted">
-                {message.length.toLocaleString('fa-IR')} / ۳۹۰۰
-              </p>
-              {preview && (
-                <div role="status">
-                  <p>
-                    {preview.recipients.toLocaleString('fa-IR')} مقصد ·{' '}
-                    {preview.missing.toLocaleString('fa-IR')} مدیر بدون مقصد
-                  </p>
-                  <p style={{ whiteSpace: 'pre-wrap' }} dir="auto">
-                    {message}
-                  </p>
-                </div>
-              )}
               <div className="webhook-copy-actions">
-                <button
-                  disabled={busy || !message.trim()}
-                  onClick={() => {
-                    setPreview(null);
-                    void send(
-                      'broadcast/preview',
-                      { message },
-                      (d) => {
-                        if (
-                          typeof d.confirmationToken !== 'string' ||
-                          typeof d.recipients !== 'number' ||
-                          typeof d.missing !== 'number'
-                        )
-                          throw new Error('پیش‌نمایش نامعتبر است.');
-                        setPreview({
-                          confirmationToken: d.confirmationToken,
-                          recipients: d.recipients,
-                          missing: d.missing,
-                        });
-                        return 'پیش‌نمایش آماده است؛ پیامی ارسال نشده است.';
-                      },
-                      false,
-                    );
-                  }}
-                >
-                  بررسی مقصدها و پیش‌نمایش
-                </button>
-                <button
-                  disabled={busy || !preview?.recipients}
-                  onClick={() => {
-                    if (
-                      !preview ||
-                      !window.confirm(
-                        `ارسال واقعی این پیام به ${preview.recipients.toLocaleString('fa-IR')} مقصد تأیید شود؟`,
-                      )
-                    )
-                      return;
-                    void send(
-                      'broadcast',
-                      {
-                        message,
-                        confirmationToken: preview.confirmationToken,
-                      },
-                      (d) => {
-                        setComposer(false);
-                        setMessage('');
-                        setPreview(null);
-                        return `پیام برای ${Number(d.queued ?? 0)} مقصد در صف قرار گرفت؛ ${Number(d.missing ?? 0)} مدیر بدون مقصد.`;
-                      },
-                    );
-                  }}
-                >
+                <button type="submit" disabled={busy || !directMessage.trim()}>
                   تأیید و ارسال پیام
                 </button>
                 <button
+                  type="button"
                   className="secondary"
                   disabled={busy}
-                  onClick={() => {
-                    setComposer(false);
-                    setPreview(null);
-                  }}
+                  onClick={() => dialog.current?.close()}
                 >
                   انصراف
                 </button>
               </div>
-            </section>
+            </form>
           )}
-        </>
-      )}
-      <h3>مقصد تلگرام مدیران</h3>
-      <p className="muted">
-        مقصد دستی بر آیدی پاسارگارد اولویت دارد؛ مقصد نهایی پیش از ارسال قابل
-        بررسی است.
-      </p>
-      <div className="table-scroll">
-        <table>
-          <thead>
-            <tr>
-              <th>مدیر</th>
-              <th>آیدی پاسارگارد</th>
-              <th>مقصد نهایی</th>
-              <th>مقصد دستی</th>
-              <th>وضعیت آخرین پیام</th>
-              <th>ارسال</th>
-            </tr>
-          </thead>
-          <tbody>
-            {recipients.map((a) => {
-              const chatId = a.manualChatId || a.syncedChatId;
-              return (
-                <tr key={a.adminId}>
-                  <td>
-                    {a.username}
-                    {a.disabled ? ' (غیرفعال)' : ''}
-                  </td>
-                  <td dir="ltr">{a.syncedChatId ?? '—'}</td>
-                  <td dir="ltr">{a.effectiveChatId ?? '—'}</td>
-                  <td>
-                    <div className="manager-destination-edit">
-                      <input
-                        aria-label={`مقصد دستی ${a.username}`}
-                        dir="ltr"
-                        value={edits[a.adminId] ?? ''}
-                        onChange={(e) =>
-                          setEdits((values) => ({
-                            ...values,
-                            [a.adminId]: e.target.value,
-                          }))
-                        }
-                        disabled={busy}
-                        placeholder="پیش‌فرض پاسارگارد"
-                      />
-                      <button
-                        className="secondary"
-                        disabled={busy}
-                        onClick={() =>
-                          void send(
-                            'override',
-                            {
-                              adminId: a.adminId,
-                              chatId: edits[a.adminId]?.trim() || null,
-                            },
-                            () => `آیدی ${a.username} ذخیره شد.`,
-                          )
-                        }
-                      >
-                        ذخیره
-                      </button>
-                    </div>
-                  </td>
-                  <td className="telegram-row-status">
-                    {telegramDeliveryLabels[a.messageStatus ?? ''] ??
-                      a.messageStatus ??
-                      '—'}
-                    {a.messageError ? ` · ${a.messageError}` : ''}
-                  </td>
-                  <td>
-                    <button
-                      className="secondary"
-                      disabled={
-                        busy ||
-                        !settings?.botConfigured ||
-                        a.disabled ||
-                        !chatId
-                      }
-                      onClick={() => {
-                        if (!chatId) return;
-                        setTarget({
-                          adminId: a.adminId,
-                          username: a.username,
-                          chatId,
-                        });
-                        setDirectMessage('');
-                        dialog.current?.showModal();
-                      }}
-                    >
-                      ارسال پیام
-                    </button>
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
+        </dialog>
+        {!recipients.length && (
+          <p className="empty">فعلاً مدیری همگام‌سازی نشده است.</p>
+        )}{' '}
       </div>
-      <dialog
-        ref={dialog}
-        className="manager-message-dialog"
-        aria-labelledby="manager-message-title"
-        onClose={() => setTarget(null)}
-        onCancel={(event) => {
-          if (busy) event.preventDefault();
-        }}
-      >
-        {target && (
-          <form
-            onSubmit={(event) => {
-              event.preventDefault();
-              if (busy || !directMessage.trim()) return;
-              void send(
-                'message-one',
-                {
-                  adminId: target.adminId,
-                  chatId: target.chatId,
-                  message: directMessage,
-                },
-                () => {
-                  dialog.current?.close();
-                  return `پیام برای ${target.username} در صف قرار گرفت.`;
-                },
-              );
-            }}
-          >
-            <h3 id="manager-message-title">ارسال پیام به {target.username}</h3>
-            <p className="muted">
-              مقصد تلگرام <bdi>{target.chatId}</bdi>
-            </p>
-            <label htmlFor="manager-message">متن پیام اختصاصی</label>
-            <textarea
-              id="manager-message"
-              rows={6}
-              maxLength={3900}
-              required
-              disabled={busy}
-              value={directMessage}
-              onChange={(event) => setDirectMessage(event.target.value)}
-            />
-            <div className="webhook-copy-actions">
-              <button type="submit" disabled={busy || !directMessage.trim()}>
-                تأیید و ارسال پیام
-              </button>
-              <button
-                type="button"
-                className="secondary"
-                disabled={busy}
-                onClick={() => dialog.current?.close()}
-              >
-                انصراف
-              </button>
-            </div>
-          </form>
-        )}
-      </dialog>
-      {!recipients.length && (
-        <p className="empty">فعلاً مدیری همگام‌سازی نشده است.</p>
-      )}
     </section>
   );
 }

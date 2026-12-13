@@ -58,6 +58,12 @@ async function get<T>(url: string): Promise<T> {
 export function AccountingAmbiguities({
   reports = false,
 }: { reports?: boolean } = {}) {
+  const [now, clock] = useState(0);
+  useEffect(() => {
+    clock(Date.now());
+    const timer = setInterval(() => clock(Date.now()), 60000);
+    return () => clearInterval(timer);
+  }, []);
   const [admin, setAdmin] = useState('');
   const [adminName, setAdminName] = useState('');
   const [reason, setReason] = useState('');
@@ -74,7 +80,9 @@ export function AccountingAmbiguities({
   const [page, setPage] = useState<Page>({ rows: [], nextOffset: null });
   const [selected, setSelected] = useState<string[]>([]);
   const [packageId, setPackageId] = useState('');
-  const [packages, setPackages] = useState<{ id: string; name: string }[]>([]);
+  const [packages, setPackages] = useState<
+    { id: string; name: string; packageBytes?: string; amountToman?: string }[]
+  >([]);
   const [days, setDays] = useState<
     {
       source: string;
@@ -114,7 +122,14 @@ export function AccountingAmbiguities({
       ),
       reports
         ? { packages: [] }
-        : get<{ packages: { id: string; name: string }[] }>(
+        : get<{
+            packages: {
+              id: string;
+              name: string;
+              packageBytes?: string;
+              amountToman?: string;
+            }[];
+          }>(
             `/api/v1/owner/catalog/config?source=${encodeURIComponent(applied.source || 'primary')}`,
           ),
     ])
@@ -173,6 +188,7 @@ export function AccountingAmbiguities({
         },
       );
       if (!response.ok) throw new Error();
+      window.dispatchEvent(new Event('fair-review'));
       notify('تصمیم رفع ابهام ثبت شد.', 'success');
       setRevision((v) => v + 1);
     } catch {
@@ -183,6 +199,21 @@ export function AccountingAmbiguities({
       setSaving(false);
     }
   }
+  const chosen = packages.find((p) => p.id === packageId);
+  const pair = page.rows.filter((i) => selected.includes(i.eventId));
+  const [a, b] = pair;
+  const gap =
+    pair.length === 2 &&
+    a.accountId === b.accountId &&
+    a.billingAdminId === b.billingAdminId &&
+    a.localDay === b.localDay &&
+    ['user_updated', 'data_usage_reset'].every((action) =>
+      pair.some((i) => i.action === action),
+    )
+      ? Math.abs(
+          Date.parse(a.sourceTimestamp) - Date.parse(b.sourceTimestamp),
+        ) / 1000
+      : null;
   return (
     <>
       <OwnerHeader active={reports ? 'reports' : 'dashboard'} />
@@ -351,6 +382,12 @@ export function AccountingAmbiguities({
             <section className="table-card">
               <div className="section-heading">
                 <h2>موارد نیازمند بررسی</h2>
+                {gap !== null && (
+                  <strong className="badge">
+                    فاصلهٔ ویرایش و ریست {formatInteger(Math.floor(gap / 60))}{' '}
+                    دقیقه و {formatInteger(Math.floor(gap % 60))} ثانیه
+                  </strong>
+                )}
                 {rate && (
                   <button
                     disabled={saving || busy}
@@ -383,6 +420,12 @@ export function AccountingAmbiguities({
                           </option>
                         ))}
                       </select>
+                      {chosen?.amountToman && chosen.packageBytes && (
+                        <small>
+                          {formatGiB(chosen.packageBytes)} ·{' '}
+                          {formatInteger(chosen.amountToman)} تومان
+                        </small>
+                      )}
                     </label>
                     <button
                       disabled={
@@ -424,7 +467,10 @@ export function AccountingAmbiguities({
                     </thead>
                     <tbody>
                       {page.rows.map((item) => (
-                        <tr key={item.eventId}>
+                        <tr
+                          key={item.eventId}
+                          data-selected={selected.includes(item.eventId)}
+                        >
                           <td>
                             <input
                               type="checkbox"
@@ -459,7 +505,24 @@ export function AccountingAmbiguities({
                             </small>
                           </td>
                           <td>
-                            <strong>{names[item.code] ?? item.code}</strong>
+                            <strong className="warning-count">
+                              {names[item.code] ?? item.code}
+                            </strong>
+                            {now > 0 && (
+                              <small>
+                                مدت انتظار{' '}
+                                {formatInteger(
+                                  Math.max(
+                                    0,
+                                    Math.floor(
+                                      (now - Date.parse(item.detectedAt)) /
+                                        3600000,
+                                    ),
+                                  ),
+                                )}{' '}
+                                ساعت
+                              </small>
+                            )}
                             {item.diagnostic && (
                               <small>{diagnosticText[item.diagnostic]}</small>
                             )}

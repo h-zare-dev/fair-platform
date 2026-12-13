@@ -1,6 +1,6 @@
 import { redirect } from 'next/navigation';
 import { ownerSession } from '../../lib/session';
-import { Dashboard } from '../../components/dashboard';
+import { Overview } from '../../components/overview';
 export const dynamic = 'force-dynamic';
 export default async function DashboardPage() {
   const session = await ownerSession();
@@ -13,5 +13,5 @@ export default async function DashboardPage() {
         <a href="/dashboard">تلاش دوباره</a>
       </main>
     );
-  return <Dashboard />;
+  return <Overview />;
 }

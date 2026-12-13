@@ -1,4 +1,5 @@
 import './globals.css';
+import './owner.css';
 import { ToastProvider } from '../components/feedback-toast';
 import type { Metadata } from 'next';
 import type { ReactNode } from 'react';

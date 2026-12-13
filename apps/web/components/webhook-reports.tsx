@@ -7,18 +7,9 @@ import { ReportDateRangePicker } from './report-date-range-picker';
 import { formatGiB, formatInteger } from '../lib/traffic';
 import { TelegramReportRowAction } from './telegram-report-delivery';
 
-const views = {
-  admins: 'مدیران',
-  day: 'روزانه',
-  week: 'هفتگی',
-  month: 'ماهانه',
-  transactions: 'ریز تراکنش‌ها',
-  ambiguities: 'ابهامات',
-  manual: 'دستی بدون مبلغ',
-  blocked: 'عملیات متوقف‌شده',
-  nonfinancial: 'غیرمالی',
-};
-type View = keyof typeof views;
+import { views, type View } from '../lib/views';
+import { Icon } from './icon';
+import { useSearchParams } from 'next/navigation';
 type Row = {
   totalBytes?: string;
   totalAmount?: string;
@@ -35,11 +26,15 @@ type Page = { rows: Row[]; nextOffset: number | null };
 type ScopedPage = Page & { scope: string };
 
 export function WebhookReports() {
-  const [view, setView] = useState<View>('admins');
-  const [admin, setAdmin] = useState('');
-  const [name, setName] = useState('');
-  const [from, setFrom] = useState('');
-  const [to, setTo] = useState('');
+  const params = useSearchParams();
+  const initial = params.get('view') ?? '';
+  const [view, setView] = useState<View>(
+    Object.hasOwn(views, initial) ? (initial as View) : 'admins',
+  );
+  const [admin, setAdmin] = useState(params.get('admin') ?? '');
+  const [name, setName] = useState(admin);
+  const [from, setFrom] = useState(params.get('from') ?? '');
+  const [to, setTo] = useState(params.get('to') ?? '');
   const [offset, setOffset] = useState(0);
   const [loadedPage, setPage] = useState<ScopedPage | null>(null);
   const [failed, setFailed] = useState(false);
@@ -106,7 +101,14 @@ export function WebhookReports() {
   ].includes(view);
   return (
     <>
-      <OwnerHeader active="reports" />
+      <OwnerHeader
+        active="reports"
+        view={view}
+        select={(key) => {
+          setView(key);
+          setOffset(0);
+        }}
+      />
       <main className="dashboard webhook-accounting" dir="rtl">
         <div className="stage">
           حسابداری سایه · ارسال دستی تلگرام مستقل از ارسال خودکار
@@ -194,27 +196,28 @@ export function WebhookReports() {
             }}
           />
         </div>
-        <nav className="webhook-copy-actions" aria-label="نوع گزارش">
-          {(Object.keys(views) as View[]).map((key) => (
-            <button
-              type="button"
-              key={key}
-              aria-pressed={view === key}
-              className={view === key ? '' : 'secondary'}
-              onClick={() => {
-                setView(key);
-                setOffset(0);
-              }}
-            >
-              {views[key]}
-            </button>
-          ))}
-        </nav>
+        {!details && page?.rows[0]?.totalAmount && (
+          <div className="v-totals">
+            <strong>
+              <Icon name="money" /> فروش تأییدشده{' '}
+              {formatInteger(page.rows[0].totalAmount)} تومان
+            </strong>
+            <strong>
+              <Icon name="volume" /> حجم تأییدشده{' '}
+              {formatGiB(page.rows[0].totalBytes ?? '0')}
+            </strong>
+          </div>
+        )}
         <section className="table-card">
           <div className="section-heading">
             <h2>صورتحساب وبهوک</h2>
             <strong>{views[view]}</strong>
-            {period && <a href="/settings/telegram">تنظیمات تلگرام</a>}
+            {period && (
+              <a className="v-link" href="/settings/telegram">
+                <Icon name="telegram" />
+                تنظیمات تلگرام
+              </a>
+            )}
           </div>
           {failed ? (
             <p role="alert">

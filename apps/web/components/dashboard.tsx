@@ -277,15 +277,9 @@ export function Dashboard() {
         </div>
         <div className="intro">
           <div>
-            <p className="eyebrow">داشبورد مدیریت / نمای کلی</p>
-            <h1>
-              سلام، خوش آمدید <span aria-hidden="true">✦</span>
-            </h1>
-            <p className="muted">
-              رویدادها و خطاها را اینجا ببینید؛ مدیریت پکیج‌ها و گروه‌ها در بخش
-              تنظیمات انجام می‌شود. زمان رویدادهای فنی بر اساس UTC نمایش داده
-              می‌شود.
-            </p>
+            <p className="eyebrow">نمای کلی / پایش وبهوک</p>
+            <h1>تاریخچه رویدادها</h1>
+            <p className="muted">زمان رویدادهای فنی بر اساس UTC است.</p>
           </div>
           <button
             className="secondary"
@@ -299,10 +293,9 @@ export function Dashboard() {
           </button>
         </div>
         <nav className="quick-nav" aria-label="بخش‌های پنل">
-          <a href="#overview">نمای کلی</a>
+          <a href="#overview">وضعیت وبهوک</a>
           <a href="#events">تاریخچهٔ رویدادها</a>
           <a href="#issues">خطاهای پردازش</a>
-          <a href="/accounting/ambiguities">ابهامات ثبت شبانه</a>
         </nav>
         <div className="filters" id="overview">
           <label>

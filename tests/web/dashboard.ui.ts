@@ -594,6 +594,9 @@ test('saved archive selection cannot change live reports, dashboard or settings'
   await expect(page.getByLabel('اثر مالی')).toHaveValue('nonfinancial');
   await page.goto('/reports?view=blocked');
   await expect(page).toHaveURL(/accounting\/ambiguities.*blocked/);
+  await expect(page.getByLabel('تقویم', { exact: true })).toHaveValue('jalali');
+  await page.goto('/reports?view=manual');
+  await expect(page.getByLabel('اثر مالی')).toHaveValue('zero');
 });
 
 test('Telegram send uses the clicked report row and never a separate date form', async ({

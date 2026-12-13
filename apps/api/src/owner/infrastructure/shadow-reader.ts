@@ -572,7 +572,7 @@ export class PostgresShadowReader {
         nonfinancial:
           "event_status='IGNORED_NON_FINANCIAL' OR reason IN ('RENEWAL_EVIDENCE','UNCHANGED_OR_DECREASED')",
         waiting:
-          "day_id IS NULL AND event_status='READY_FOR_ACCOUNTING' AND action IN ('user_created','user_updated','data_usage_reset','data_reset_by_next') AND stamp >= (SELECT coalesce(max(window_end),'-infinity') FROM fair_shadow_days WHERE source_instance_id='primary')",
+          "day_id IS NULL AND event_status='READY_FOR_ACCOUNTING' AND action IN ('user_created','user_updated','data_usage_reset','data_reset_by_next') AND stamp >= (SELECT max(window_end) FROM fair_shadow_days WHERE source_instance_id='primary')",
       };
       const effect =
         q.effect && Object.hasOwn(effects, q.effect)

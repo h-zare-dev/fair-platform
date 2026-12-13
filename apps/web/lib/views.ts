@@ -4,10 +4,7 @@ export const views = {
   week: 'هفتگی',
   month: 'ماهانه',
   transactions: 'ریز تراکنش‌ها',
-  ambiguities: 'ابهامات حسابداری',
   manual: 'تصمیم‌های دستی',
-  blocked: 'صورتحساب‌های معلق',
-  nonfinancial: 'رویدادهای غیرمالی',
 };
 export type View = keyof typeof views;
 

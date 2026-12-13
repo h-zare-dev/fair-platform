@@ -139,23 +139,19 @@ export function OwnerHeader({
           <details open={active === 'reports'}>
             <summary
               title="گزارش‌ها"
-              onClick={() => {
-                if (mini) resize(false);
+              onClick={(e) => {
+                if (mini && window.innerWidth >= 1024) {
+                  e.preventDefault();
+                  e.currentTarget.parentElement?.setAttribute('open', '');
+                  resize(false);
+                }
               }}
             >
               <Icon name="reports" />
               گزارش‌ها
             </summary>
             {(Object.keys(views) as View[])
-              .filter(
-                (k) =>
-                  ![
-                    'manual',
-                    'nonfinancial',
-                    'ambiguities',
-                    'blocked',
-                  ].includes(k),
-              )
+              .filter((k) => k !== 'manual')
               .map((key) =>
                 select ? (
                   <button
@@ -184,8 +180,12 @@ export function OwnerHeader({
           <details open={active === 'settings'}>
             <summary
               title="تنظیمات"
-              onClick={() => {
-                if (mini) resize(false);
+              onClick={(e) => {
+                if (mini && window.innerWidth >= 1024) {
+                  e.preventDefault();
+                  e.currentTarget.parentElement?.setAttribute('open', '');
+                  resize(false);
+                }
               }}
             >
               <Icon name="settings" />

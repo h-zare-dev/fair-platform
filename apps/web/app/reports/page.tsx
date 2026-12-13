@@ -25,6 +25,7 @@ export default async function ReportsPage({
     if (typeof v === 'string') params.set(k, v);
   const view = params.get('view') ?? '';
   if (['ambiguities', 'manual', 'blocked'].includes(view)) {
+    if (view === 'manual') params.set('effect', 'zero');
     params.set('view', view === 'ambiguities' ? 'open' : view);
     redirect('/accounting/ambiguities?' + params.toString());
   }

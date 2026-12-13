@@ -6,6 +6,11 @@ import { ReportDateRangePicker } from './report-date-range-picker';
 import { shadowReasons as names } from '../lib/shadow-reasons';
 import { useSearchParams } from 'next/navigation';
 import { WebhookReports } from './webhook-reports';
+import {
+  reportDateFromJalali,
+  reportDateToJalali,
+  type ReportCalendar,
+} from '../lib/report-calendar';
 import { actions } from '../lib/views';
 import { OwnerHeader } from './owner-header';
 import { TelegramReportRowAction } from './telegram-report-delivery';
@@ -62,13 +67,21 @@ export function AccountingAmbiguities({
   reports = false,
 }: { reports?: boolean } = {}) {
   const params = useSearchParams();
+  const [calendar, setCalendar] = useState<ReportCalendar>('jalali');
+  function readDate(key: string) {
+    try {
+      return reportDateToJalali(params.get(key) ?? '', 'jalali');
+    } catch {
+      return '';
+    }
+  }
   const tab = params.get('view') ?? 'open';
   const blocked = tab === 'blocked',
     manual = tab === 'manual',
     history = tab === 'history';
   const queue = !manual && !history && !blocked && !reports;
   const [action, setAction] = useState('');
-  const [until, setUntil] = useState(params.get('to') ?? '');
+  const [until, setUntil] = useState(readDate('to'));
   const [now, clock] = useState(0);
   useEffect(() => {
     clock(Date.now());
@@ -78,7 +91,7 @@ export function AccountingAmbiguities({
   const [admin, setAdmin] = useState(params.get('admin') ?? '');
   const [adminName, setAdminName] = useState(params.get('name') ?? admin);
   const [reason, setReason] = useState('');
-  const [day, setDay] = useState(params.get('from') ?? '');
+  const [day, setDay] = useState(readDate('from'));
   const [applied, setApplied] = useState({
     source: 'primary',
     admin,
@@ -328,15 +341,30 @@ export function AccountingAmbiguities({
                   </select>
                 </label>
               )}
+              <label>
+                تقویم
+                <select
+                  value={calendar}
+                  onChange={(e) =>
+                    setCalendar(
+                      e.target.value === 'jalali' ? 'jalali' : 'gregorian',
+                    )
+                  }
+                >
+                  <option value="jalali">شمسی</option>
+                  <option value="gregorian">میلادی</option>
+                </select>
+              </label>
               <ReportDateRangePicker
-                calendar="jalali"
+                key={calendar}
+                calendar={calendar}
                 timeZone="Asia/Tehran"
                 weekStart="SATURDAY"
-                from={day}
-                to={until}
+                from={day && reportDateFromJalali(day, calendar)}
+                to={until && reportDateFromJalali(until, calendar)}
                 onChange={(v, end) => {
-                  setDay(v);
-                  setUntil(end);
+                  setDay(v && reportDateToJalali(v, calendar));
+                  setUntil(end && reportDateToJalali(end, calendar));
                 }}
               />
               <button className="secondary" type="submit" disabled={busy}>

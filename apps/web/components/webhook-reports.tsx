@@ -61,7 +61,9 @@ function Report({ view }: { view: View }) {
   const [calendar, setCalendar] = useState<ReportCalendar>('jalali');
   const [effect, setEffect] = useState(
     manual
-      ? 'reviewed'
+      ? params.get('effect') === 'zero'
+        ? 'zero'
+        : 'reviewed'
       : view === 'transactions'
         ? (params.get('effect') ?? '')
         : '',
@@ -83,7 +85,7 @@ function Report({ view }: { view: View }) {
   const [loadedPage, setPage] = useState<ScopedPage | null>(null);
   const [failed, setFailed] = useState(false);
   const [search, setSearch] = useState('');
-  const [reason, setReason] = useState('');
+
   const [action, setAction] = useState('');
   const [retry, setRetry] = useState(0);
   const scope = JSON.stringify([
@@ -95,7 +97,7 @@ function Report({ view }: { view: View }) {
     retry,
     effect,
     search,
-    reason,
+
     action,
   ]);
   const page = loadedPage?.scope === scope ? loadedPage : null;
@@ -112,8 +114,8 @@ function Report({ view }: { view: View }) {
     });
     if (effect) params.set('effect', effect);
     if (search) params.set('search', search);
-    if (reason && view === 'ambiguities') params.set('reason', reason);
-    if (action && (view === 'transactions' || manual || view === 'blocked'))
+
+    if (action && (view === 'transactions' || manual))
       params.set('action', action);
     if (admin) params.set('admin', admin);
     if (from) params.set('from', from);
@@ -145,7 +147,7 @@ function Report({ view }: { view: View }) {
     offset,
     retry,
     search,
-    reason,
+
     action,
     scope,
     effect,
@@ -153,13 +155,7 @@ function Report({ view }: { view: View }) {
   ]);
   const period =
     view === 'day' || view === 'week' || view === 'month' ? view : null;
-  const details = [
-    'transactions',
-    'ambiguities',
-    'manual',
-    'blocked',
-    'nonfinancial',
-  ].includes(view);
+  const details = view === 'transactions' || manual;
   return (
     <>
       {!manual && (
@@ -236,7 +232,7 @@ function Report({ view }: { view: View }) {
               />
             </details>
           )}
-          {(view === 'admins' || view === 'nonfinancial') && (
+          {view === 'admins' && (
             <label>
               جست‌وجو
               <input
@@ -250,26 +246,7 @@ function Report({ view }: { view: View }) {
               />
             </label>
           )}
-          {view === 'ambiguities' && (
-            <label>
-              دلیل ابهام
-              <select
-                value={reason}
-                onChange={(e) => {
-                  setReason(e.target.value);
-                  setOffset(0);
-                }}
-              >
-                <option value="">همهٔ دلایل</option>
-                {Object.entries(shadowReasons).map(([code, title]) => (
-                  <option key={code} value={code}>
-                    {title}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
-          {(view === 'transactions' || manual || view === 'blocked') && (
+          {(view === 'transactions' || manual) && (
             <label>
               نوع عملیات
               <select

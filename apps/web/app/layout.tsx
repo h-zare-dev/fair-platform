@@ -1,6 +1,7 @@
 import './globals.css';
 import './owner.css';
 import { ToastProvider } from '../components/feedback-toast';
+import { FilterCalendar } from '../components/filter-calendar';
 import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
 import { SystemNameProvider } from '../components/system-name';
@@ -25,7 +26,15 @@ export default function RootLayout({
     <html lang="fa" dir="rtl">
       <body>
         <SystemNameProvider name={systemName()}>
-          <ToastProvider>{children}</ToastProvider>
+          <FilterCalendar
+            defaultValue={
+              process.env.FAIR_FILTER_CALENDAR === 'gregorian'
+                ? 'gregorian'
+                : 'jalali'
+            }
+          >
+            <ToastProvider>{children}</ToastProvider>
+          </FilterCalendar>
         </SystemNameProvider>
       </body>
     </html>

@@ -6,11 +6,7 @@ import { ReportDateRangePicker } from './report-date-range-picker';
 import { shadowReasons as names } from '../lib/shadow-reasons';
 import { useSearchParams } from 'next/navigation';
 import { WebhookReports } from './webhook-reports';
-import {
-  reportDateFromJalali,
-  reportDateToJalali,
-  type ReportCalendar,
-} from '../lib/report-calendar';
+import { reportDateToJalali } from '../lib/report-calendar';
 import { actions } from '../lib/views';
 import { OwnerHeader } from './owner-header';
 import { TelegramReportRowAction } from './telegram-report-delivery';
@@ -67,7 +63,6 @@ export function AccountingAmbiguities({
   reports = false,
 }: { reports?: boolean } = {}) {
   const params = useSearchParams();
-  const [calendar, setCalendar] = useState<ReportCalendar>('jalali');
   function readDate(key: string) {
     try {
       return reportDateToJalali(params.get(key) ?? '', 'jalali');
@@ -341,30 +336,16 @@ export function AccountingAmbiguities({
                   </select>
                 </label>
               )}
-              <label>
-                تقویم
-                <select
-                  value={calendar}
-                  onChange={(e) =>
-                    setCalendar(
-                      e.target.value === 'jalali' ? 'jalali' : 'gregorian',
-                    )
-                  }
-                >
-                  <option value="jalali">شمسی</option>
-                  <option value="gregorian">میلادی</option>
-                </select>
-              </label>
+
               <ReportDateRangePicker
-                key={calendar}
-                calendar={calendar}
+                calendar="jalali"
                 timeZone="Asia/Tehran"
                 weekStart="SATURDAY"
-                from={day && reportDateFromJalali(day, calendar)}
-                to={until && reportDateFromJalali(until, calendar)}
+                from={day}
+                to={until}
                 onChange={(v, end) => {
-                  setDay(v && reportDateToJalali(v, calendar));
-                  setUntil(end && reportDateToJalali(end, calendar));
+                  setDay(v);
+                  setUntil(end);
                 }}
               />
               <button className="secondary" type="submit" disabled={busy}>

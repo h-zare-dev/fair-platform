@@ -14,20 +14,27 @@ export function EventFilters({
   codes,
   disabled,
   apply,
+  children,
+  count,
+  values,
 }: {
   issues?: boolean;
   initial?: string;
   actions: Record<string, string>;
   codes: Record<string, string>;
   disabled: boolean;
+  children?: React.ReactNode;
+  count: number;
+  values: string;
   apply: (v: string) => void;
 }) {
   const [revision, reset] = useState(0);
+  const current = new URLSearchParams(values);
   function options(key: string, title: string, list: Record<string, string>) {
     return (
       <label>
         {title}
-        <select name={key} defaultValue={key === 'issueState' ? initial : ''}>
+        <select name={key} defaultValue={current.get(key) ?? ''}>
           <option value="">همه</option>
           {Object.entries(list).map(([v, t]) => (
             <option key={v} value={v}>
@@ -39,10 +46,18 @@ export function EventFilters({
     );
   }
   return (
-    <details open={!!initial} className="more-filters">
+    <details className="more-filters">
       <summary>
-        {issues ? 'فیلتر خطاهای پردازش' : 'فیلترهای پیشرفتهٔ رویدادها'}
+        {issues
+          ? 'فیلترهای پیشرفتهٔ خطاهای پردازش'
+          : 'فیلترهای پیشرفتهٔ رویدادها'}
+        {count > 0 && (
+          <span className="badge">
+            {count.toLocaleString('fa-IR')} فیلتر فعال
+          </span>
+        )}
       </summary>
+      {children}
       <form
         key={revision}
         onSubmit={(e) => {
@@ -57,15 +72,27 @@ export function EventFilters({
         <fieldset disabled={disabled} className="filters">
           <label>
             نام کاربر
-            <input name="account" maxLength={255} />
+            <input
+              name="account"
+              defaultValue={current.get('account') ?? ''}
+              maxLength={255}
+            />
           </label>
           <label>
             مدیر مالک
-            <input name="owner" maxLength={255} />
+            <input
+              name="owner"
+              defaultValue={current.get('owner') ?? ''}
+              maxLength={255}
+            />
           </label>
           <label>
             انجام‌دهنده
-            <input name="actor" maxLength={255} />
+            <input
+              name="actor"
+              defaultValue={current.get('actor') ?? ''}
+              maxLength={255}
+            />
           </label>
           {issues ? (
             <>

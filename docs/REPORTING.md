@@ -60,3 +60,9 @@ Use Reports → Transactions for all primary events. The effect filter supports 
 Under Ambiguities, Open is the actionable queue. History retains manager-day totals, destination, delivery history and send/resend. Manual decisions can be filtered by amount. Blocked shows one pending statement per manager-day with a drill-down to Open. An operation filter matches evidence on the day, not necessarily the cause of the hold. Day filters here use the accounting day. Transaction date filters use the event timestamp in the configured time zone. Legacy manual, blocked and ambiguity links redirect to their corresponding tabs.
 
 These views read the existing SHADOW records. Disabling FAIR_SHADOW_ENABLED stops the nightly closer and does not switch the application to a live ledger. No schema update or reprocessing is needed for navigation or report filters.
+
+## Event history and filter preferences
+
+The monitor has separate History and Processing errors tabs. Only the time range is shared. The initial window is 24 hours. The open-error badge selects all time and open issues. Custom event filters use receipt days with UTC midnight boundaries and an exclusive upper bound. Short windows refresh every ten seconds on the visible first page. Longer periods and custom ranges use manual refresh. Refresh reads the active view and never replays a webhook.
+
+Settings → General stores the filter picker preference in the current browser. Server default clears that override and follows the optional Web-only FAIR_FILTER_CALENDAR (jalali or gregorian, default jalali). Existing release files remain valid. No database migration or manual configuration is required. The picker converts selected dates back to each caller's existing format. Leave FAIR_REPORT_CALENDAR, report rows, grouping, close times and delivery schedules unchanged. See [the configuration inventory](ENV-INVENTORY-FA.md).

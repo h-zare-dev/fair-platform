@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  convertFilterDate,
   daysInReportMonth,
   parseReportDate,
   readableReportDate,
@@ -40,4 +41,19 @@ describe('Owner report calendar-only presentation', () => {
       day: 1,
     });
   });
+});
+
+it('round trips filter bounds without changing the report contract', () => {
+  for (const value of [
+    '',
+    '2024-02-29',
+    '2025-03-20',
+    '2026-03-21',
+    '2026-12-31',
+  ]) {
+    const shown = convertFilterDate(value, 'gregorian', 'jalali');
+    expect(convertFilterDate(shown, 'jalali', 'gregorian')).toBe(value);
+    expect(convertFilterDate(shown, 'jalali', 'jalali')).toBe(shown);
+    expect(convertFilterDate(value, 'gregorian', 'gregorian')).toBe(value);
+  }
 });

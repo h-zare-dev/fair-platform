@@ -11,6 +11,7 @@ import { useBadges, type Counts } from './badges';
 import { views, type View } from '../lib/views';
 import { formatInteger } from '../lib/traffic';
 const settings = {
+  general: 'تنظیمات عمومی',
   packages: 'پکیج‌ها',
   groups: 'گروه‌های مدیران',
   telegram: 'تلگرام',
@@ -197,7 +198,7 @@ export function OwnerHeader({
                 href={'/settings/' + key}
                 aria-current={path === '/settings/' + key ? 'page' : undefined}
               >
-                <Icon name={key} />
+                <Icon name={key === 'general' ? 'settings' : key} />
                 {settings[key]}
               </a>
             ))}

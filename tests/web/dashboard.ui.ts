@@ -104,6 +104,9 @@ test('protected login, synthetic dashboard, filters and logout on desktop/mobile
   await expect(
     page.getByRole('heading', { name: 'تاریخچهٔ رویدادهای اخیر' }),
   ).toBeVisible();
+  await expect(page.locator('.more-filters')).not.toHaveAttribute('open', '');
+  await page.locator('.more-filters > summary').click();
+  await page.locator('.event-kinds summary').click();
   const eventFilter = page.getByRole('group', { name: 'نوع رویداد' });
   await expect(eventFilter.locator('input:checked')).toHaveCount(3);
   for (const name of ['ایجاد کاربر', 'ویرایش کاربر', 'بازنشانی مصرف'])
@@ -155,8 +158,8 @@ test('protected login, synthetic dashboard, filters and logout on desktop/mobile
     page.getByRole('heading', { name: 'تست دفتر حسابداری آرشیو ۳۰روزه' }),
   ).toHaveCount(0);
   await showMenu(page);
-  await expect(page.locator('.v-rail details a')).toHaveCount(11);
-  await expect(page.locator('.quick-nav a')).toHaveCount(3);
+  await expect(page.locator('.v-rail details a')).toHaveCount(12);
+  await expect(page.locator('.quick-nav a')).toHaveCount(2);
   await expect(
     page.locator('.v-rail a[href="/accounting/ambiguities"]'),
   ).toBeVisible();
@@ -169,7 +172,7 @@ test('protected login, synthetic dashboard, filters and logout on desktop/mobile
   await expect(page.locator('.kpi .number').nth(1)).toHaveText('۰');
   await expect(
     page.getByText('در این بازه زمانی داده‌ای ثبت نشده است.'),
-  ).toHaveCount(2);
+  ).toHaveCount(1);
   await expect(
     page.getByRole('heading', { name: 'پکیج‌های قیمت‌گذاری' }),
   ).toHaveCount(0);
@@ -379,7 +382,15 @@ test('protected login, synthetic dashboard, filters and logout on desktop/mobile
   await expect(page.locator('.kpi .number').first()).toHaveText('۰');
   await expect(
     page.getByText('در این بازه زمانی داده‌ای ثبت نشده است.'),
-  ).toHaveCount(2);
+  ).toHaveCount(1);
+  await page.locator('.quick-nav a[href="#issues"]').click();
+  await expect(page.locator('.event-pages')).toHaveCount(0);
+  await expect(
+    page.getByRole('heading', { name: 'خطاهای اخیر دریافت داده' }),
+  ).toBeVisible();
+  await expect(page.getByLabel('بازهٔ زمانی')).toHaveValue('1h');
+  await page.locator('.quick-nav a[href="#events"]').click();
+  await expect(page.locator('.event-pages')).toBeVisible();
   await expect(page.locator('.kpi .number').first()).toHaveText('۰');
   await page.getByRole('button', { name: 'خروج از حساب' }).click();
   await expect(page).toHaveURL(/\/login$/);
@@ -596,7 +607,13 @@ test('saved archive selection cannot change live reports, dashboard or settings'
   await expect(page).toHaveURL(/accounting\/ambiguities.*blocked/);
   await expect(
     page.getByRole('combobox', { name: 'تقویم', exact: true }),
-  ).toHaveValue('jalali');
+  ).toHaveCount(0);
+  await page.goto('/settings/general');
+  await page.getByLabel('تقویم انتخاب تاریخ فیلترها').selectOption('gregorian');
+  await page.reload();
+  await expect(page.getByLabel('تقویم انتخاب تاریخ فیلترها')).toHaveValue(
+    'gregorian',
+  );
   await page.goto('/reports?view=manual');
   await expect(page.getByLabel('اثر مالی')).toHaveValue('zero');
 });

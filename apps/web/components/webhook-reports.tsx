@@ -9,11 +9,7 @@ import { TelegramReportRowAction } from './telegram-report-delivery';
 
 import { actions, views, type View } from '../lib/views';
 import { Icon } from './icon';
-import {
-  reportDateFromJalali,
-  reportDateToJalali,
-  type ReportCalendar,
-} from '../lib/report-calendar';
+import { reportDateToJalali } from '../lib/report-calendar';
 import { useSearchParams } from 'next/navigation';
 type Row = {
   decidedAt?: string | null;
@@ -58,7 +54,6 @@ export function WebhookReports({ manual = false }: { manual?: boolean } = {}) {
 function Report({ view }: { view: View }) {
   const params = useSearchParams();
   const manual = view === 'manual';
-  const [calendar, setCalendar] = useState<ReportCalendar>('jalali');
   const [effect, setEffect] = useState(
     manual
       ? params.get('effect') === 'zero'
@@ -270,30 +265,16 @@ function Report({ view }: { view: View }) {
             selectedName={name}
             onSelect={selectAdmin}
           />
-          <label>
-            تقویم
-            <select
-              value={calendar}
-              onChange={(e) =>
-                setCalendar(
-                  e.target.value === 'jalali' ? 'jalali' : 'gregorian',
-                )
-              }
-            >
-              <option value="jalali">شمسی</option>
-              <option value="gregorian">میلادی</option>
-            </select>
-          </label>
+
           <ReportDateRangePicker
-            key={calendar}
-            calendar={calendar}
+            calendar="jalali"
             weekStart="SATURDAY"
             timeZone="Asia/Tehran"
-            from={from && reportDateFromJalali(from, calendar)}
-            to={to && reportDateFromJalali(to, calendar)}
+            from={from}
+            to={to}
             onChange={(start, end) => {
-              setFrom(start && reportDateToJalali(start, calendar));
-              setTo(end && reportDateToJalali(end, calendar));
+              setFrom(start);
+              setTo(end);
               setOffset(0);
             }}
           />

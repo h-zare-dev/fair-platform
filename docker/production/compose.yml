@@ -44,6 +44,7 @@ services:
   web:
     <<: *common
     environment:
+      FAIR_FILTER_CALENDAR: ${FAIR_FILTER_CALENDAR:-jalali}
       FAIR_SYSTEM_NAME: ${FAIR_SYSTEM_NAME:-}
     image: ${WEB_IMAGE:?reviewed immutable Web digest required}
     read_only: true

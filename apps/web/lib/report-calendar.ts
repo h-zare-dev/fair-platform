@@ -184,3 +184,14 @@ export function formatReportInstant(
     },
   ).format(instant)} (${timeZone})`;
 }
+
+export function convertFilterDate(
+  v: string,
+  source: ReportCalendar,
+  target: ReportCalendar,
+) {
+  if (!v || source === target) return v;
+  return source === 'jalali'
+    ? reportDateFromJalali(v, target)
+    : reportDateToJalali(v, source);
+}

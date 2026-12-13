@@ -1,3 +1,4 @@
+import { GeneralSettings } from '../../../components/filter-calendar';
 import { notFound, redirect } from 'next/navigation';
 import { ownerSession } from '../../../lib/session';
 import { CatalogManagement } from '../../../components/catalog';
@@ -17,6 +18,7 @@ export default async function SettingsSectionPage({
 }) {
   const { section } = await params;
   if (
+    section !== 'general' &&
     section !== 'packages' &&
     section !== 'groups' &&
     section !== 'initialization' &&
@@ -39,7 +41,9 @@ export default async function SettingsSectionPage({
     <>
       <OwnerHeader active="settings" />
       <main className="dashboard settings-main">
-        {section === 'webhook' ? (
+        {section === 'general' ? (
+          <GeneralSettings />
+        ) : section === 'webhook' ? (
           <section className="settings-catalog">
             <div className="settings-heading">
               <div>

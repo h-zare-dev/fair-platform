@@ -43,7 +43,9 @@ def validate(path: Path) -> dict[str, str]:
         "SATURDAY", "SUNDAY", "MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY"
     }:
         raise ValueError("PRODUCTION_WEEK_START_INVALID")
-    if set(entries) != {
+    if entries.get("FAIR_FILTER_CALENDAR", "jalali") not in {"jalali", "gregorian"}:
+        raise ValueError("PRODUCTION_FILTER_CALENDAR_INVALID")
+    if set(entries) - {"FAIR_FILTER_CALENDAR"} != {
         "RELEASE_SHA", "API_IMAGE", "WEB_IMAGE", "CADDY_IMAGE", "POSTGRES_IMAGE",
         "SECRETS_DIR", "ACME_EMAIL", "FAIR_REPORT_CALENDAR", "FAIR_REPORT_WEEK_START_DAY"
     }:

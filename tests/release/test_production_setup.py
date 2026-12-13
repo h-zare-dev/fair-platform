@@ -59,6 +59,19 @@ class ProductionSetupTests(unittest.TestCase):
             env.write_text(original)
             self.assertEqual(len(preflight.validate(env)), 9)
 
+    def test_filter_calendar_is_independent_and_optional(self):
+        with tempfile.TemporaryDirectory() as directory:
+            env = self.example(Path(directory))
+            original = env.read_text()
+            for value in ('gregorian', 'jalali'):
+                env.write_text(original + 'FAIR_FILTER_CALENDAR=' + value + '\n')
+                settings = preflight.validate(env)
+                self.assertEqual(settings['FAIR_FILTER_CALENDAR'], value)
+                self.assertEqual(settings['FAIR_REPORT_CALENDAR'], 'jalali')
+            env.write_text(original + 'FAIR_FILTER_CALENDAR=invalid\n')
+            with self.assertRaises(ValueError):
+                preflight.validate(env)
+
     def test_secrets_are_private_unique_and_never_overwritten(self):
         with tempfile.TemporaryDirectory() as directory:
             settings = Path(directory) / 'settings'

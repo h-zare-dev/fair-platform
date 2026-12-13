@@ -528,3 +528,106 @@ tr[data-selected='true'] {
     padding: 0 5px;
   }
 }
+.event-bar,
+.event-bar label,
+.event-update {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.event-bar {
+  justify-content: space-between;
+  margin-block: 20px 10px;
+}
+.event-bar .quick-nav {
+  margin: 0;
+}
+.event-bar .quick-nav a {
+  gap: 7px;
+  color: var(--muted);
+  background: transparent;
+  border-color: transparent;
+}
+.event-bar .quick-nav a[aria-current],
+.event-bar .quick-nav a:hover {
+  color: var(--accent-ink);
+  background: var(--accent-soft);
+  border-color: var(--accent-ink);
+}
+.event-bar b {
+  color: #ed6363;
+}
+.event-bar select {
+  width: auto;
+  min-width: 170px;
+}
+.event-update {
+  flex-direction: column;
+  gap: 4px;
+}
+.event-update small {
+  color: var(--muted);
+  min-height: 1.6em;
+}
+.event-spin {
+  display: inline-block;
+  animation: event-turn 1s linear infinite;
+}
+@keyframes event-turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .event-spin {
+    animation: none;
+  }
+}
+.more-filters {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 4px 16px;
+}
+.more-filters .filters {
+  border: 0;
+  background: transparent;
+  margin: 0;
+  padding: 12px 0;
+}
+.more-filters .event-options {
+  grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr));
+  align-items: start;
+}
+.event-kinds summary {
+  border: 1px solid var(--line);
+  padding-inline: 12px;
+  border-radius: 10px;
+}
+.event-kinds fieldset {
+  margin-top: 8px;
+}
+.event-options:has(.event-kinds) .event-kinds {
+  padding-top: 23px;
+}
+@media (max-width: 720px) {
+  .event-bar .quick-nav,
+  .event-bar label {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .event-bar .quick-nav a {
+    padding: 7px 4px;
+    font-size: 0.75rem;
+    flex: 1;
+    justify-content: center;
+    white-space: nowrap;
+  }
+  .event-bar .quick-nav svg {
+    display: none;
+  }
+  .event-options:has(.event-kinds) .event-kinds {
+    padding-top: 0;
+  }
+}

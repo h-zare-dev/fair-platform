@@ -1,9 +1,11 @@
 'use client';
 
+import { useFilterCalendar } from './filter-calendar';
 import { useState } from 'react';
 import type { CalendarDate } from '@fair-platform/calendar';
 import { useReportPopoverDismiss } from '../lib/use-report-popover-dismiss';
 import {
+  convertFilterDate,
   daysInReportMonth,
   formatReportDate,
   GREGORIAN_MONTHS,
@@ -26,7 +28,25 @@ const WEEKDAYS = [
   { code: 'SATURDAY', label: 'ش' },
 ] as const;
 
-export function ReportDateRangePicker({
+// The parent owns the API date format. Convert only at the picker boundary.
+export function ReportDateRangePicker(props: Parameters<typeof Picker>[0]) {
+  const calendar = useFilterCalendar();
+  const display = (v: string) => convertFilterDate(v, props.calendar, calendar);
+  const original = (v: string) =>
+    convertFilterDate(v, calendar, props.calendar);
+  return (
+    <Picker
+      {...props}
+      key={calendar}
+      calendar={calendar}
+      from={display(props.from)}
+      to={display(props.to)}
+      archiveEnd={props.archiveEnd && display(props.archiveEnd)}
+      onChange={(from, to) => props.onChange(original(from), original(to))}
+    />
+  );
+}
+function Picker({
   calendar,
   timeZone,
   weekStart,
@@ -88,8 +108,7 @@ export function ReportDateRangePicker({
   return (
     <div className="report-date-filter" ref={containerRef}>
       <span className="report-filter-label">
-        {singleDay ? 'روز' : 'بازهٔ تاریخ'} (
-        {calendar === 'jalali' ? 'شمسی' : 'میلادی'})
+        {singleDay ? 'روز' : 'بازهٔ تاریخ'}
       </span>
       <button
         type="button"

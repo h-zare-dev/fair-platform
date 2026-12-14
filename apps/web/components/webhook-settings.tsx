@@ -75,17 +75,21 @@ export function WebhookSettings() {
     }
   }
   return (
-    <section className="table-card">
+    <section className="table-card prefs-hook">
       <h2>وب‌هوک پاسارگارد</h2>
       <p>
-        در پاسارگارد یک وب‌هوک دوم اضافه کنید و آدرس و رمز زیر را وارد کنید.
+        آدرس و رمز را در وبهوک دوم پاسارگارد وارد کنید. رمز فقط هنگام کپی دریافت
+        می‌شود.
       </p>
       <input aria-label="آدرس وب‌هوک" dir="ltr" readOnly value={url} />
       <div className="webhook-copy-actions">
         <button disabled={!url} onClick={() => void copy(false)}>
-          کپی آدرس
+          <Icon name="copy" /> کپی آدرس
         </button>
-        <button onClick={() => void copy(true)}>کپی رمز وب‌هوک</button>
+        <button onClick={() => void copy(true)} className="secondary">
+          <Icon name="key" />
+          کپی رمز وب‌هوک
+        </button>
       </div>
       <p>
         دسته‌های دریافتی در ۲۴ ساعت اخیر ·{' '}

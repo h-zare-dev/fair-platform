@@ -39,10 +39,7 @@ parts together after three nights of SHADOW observation.
    bulk queueing of eligible unsent statements. No operation may bypass
    `PENDING_REVIEW` or deliver an incomplete week/month.
 
-**Configuration:** All scheduling, group IDs and pacing are supplied by ENV;
-compose may reference `${VARIABLE}` but must not contain deployment-specific
-values. Token and PasarGuard authorization are mounted secret files configured
-by ENV. Default send time is 02:40 local, after the current 02:10 nightly close.
+**Current configuration after PR 192.** The panel stores schedules, management group and pacing in PostgreSQL. Token and PasarGuard authorization remain mounted secret files. The code defaults to 02:40 local dispatch and 02:10 close when no saved values exist.
 The separate Owner-supervised opt-in deployment overlays and secret procedure
 are described in [the Telegram setup runbook](../deployment/FP-TELEGRAM-OWNER-SETUP.md).
 The Owner explicitly enables dispatch in the panel only after testing.
@@ -81,13 +78,7 @@ they individually enable it after proving delivery to one selected manager.
   re-activation. Manual requests and historical report snapshots are preserved;
   the Owner can explicitly retry. Disabling the scheduler does not erase
   already accepted Telegram messages or claim to retract an in-flight call.
-- Automatic sending starts at the configured `FAIR_TELEGRAM_SEND_TIME` only
-  for finalized periods after the new enable-day watermark. Keep
-  `FAIR_TELEGRAM_SYNC_TIME=23:50`. For production with verified SHADOW close
-  at **00:10 Asia/Tehran**, the Owner's proposed start is **00:20**; retain
-  **02:40** when the SHADOW close remains at the repo's **02:10** default.
-  Read both values from ENV. Never move the send time earlier than financial
-  finality or bypass a pending SHADOW day.
+- Set automatic dispatch and daily directory sync under Settings → Telegram → Schedule. Preserve the existing clocks on upgrade. Dispatch requires financial finality. Never bypass a pending SHADOW day.
 
 This correction is an additive **application-only** PR; there are no new
 migrations, Docker service changes, production secrets or accounting rules.
@@ -95,11 +86,9 @@ The subsequent sparse-period implementation and regression tests replace the ori
 
 ## Persian presentation and runtime branding (2026-12-03)
 
-Set the optional `FAIR_SYSTEM_NAME=اینترنت عادلانه` in
-`/etc/fair-production/telegram.env` (root:root, mode 0600). Existing files
-without that key remain valid. API and Web read the same Compose-injected
-runtime variable; recreation of both app containers is required after editing
-it. The default display name is اینترنت عادلانه. Repository names, service
+Use Settings → General for the authenticated panel and newly generated reports.
+PR 192 supersedes the former telegram.env branding instructions. The login
+screen retains the deployment default. The default display name is اینترنت عادلانه. Repository names, service
 identifiers, admin usernames, credentials and database identities are not
 renamed. The report renderer uses Persian digits, explicit day/month/year
 direction, package emoji instead of bullets, and integer/decimal number words.

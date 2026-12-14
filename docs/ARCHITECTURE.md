@@ -44,9 +44,21 @@ Any obligation to send a report/notification is persisted in PostgreSQL before d
 | Normalization | `pasarguard_events` and `pasarguard_ingestion_issues` | Preserve siblings. A normalized batch can contain a rejected child |
 | Nightly SHADOW | `fair_shadow_days`, `fair_shadow_items`, `fair_shadow_late_events` | Use a transaction and advisory lock. Preserve original evidence on late receipt |
 | Decisions | `fair_shadow_reviews`, `fair_shadow_review_events` and the `fair_shadow_day_reports` view | Link decisions once. The view reflects current reviews |
+| Panel preferences | `fair_panel_settings` | Owner-only system name and shared filter calendar. Reject stale revisions. Financial runtime parameters are read-only here |
+| Telegram configuration | `fair_telegram_settings` and `fair_telegram_recipients` | Database-backed schedule, delivery options and per-manager destinations. Credentials remain file mounts |
 | Delivery | `fair_telegram_reports`, `fair_telegram_deliveries` and attempt history | Persist the message before dispatch. Retry transport separately from accounting |
 
 The durable inbox provides at-least-once processing with separate event and business identities. This is not full event sourcing. The FP-002 ledger, synthetic quotes, primary SHADOW projections and private replay journal have different purposes. The disposable FP-003A test database is not a persistent source. The Owner API uses official PasarGuard interfaces only.
+
+## Owner configuration
+
+The authenticated Web layout reads `GET /api/v1/owner/settings/general` per request.
+The matching POST accepts the display name, picker calendar and revision only.
+`POST /api/v1/owner/telegram/settings` controls activation, copies, periods and clocks.
+`POST /api/v1/owner/telegram/delivery-settings` updates the group and intervals with a previous-group check.
+Writes require the Owner session and CSRF checks. Calendar display preferences cannot change accounting boundaries.
+The nightly job reads the saved close time independently of automatic Telegram delivery.
+See [configuration ownership](ENV-INVENTORY-FA.md) and [migration safeguards](deployment/FP-TELEGRAM-OWNER-SETUP.md).
 
 ## Timing and recovery
 

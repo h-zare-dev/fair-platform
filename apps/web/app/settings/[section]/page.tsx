@@ -1,3 +1,4 @@
+import { SettingsHeader } from '../../../components/settings-header';
 import { panelSettings } from '../../../lib/panel-settings';
 import { GeneralSettings } from '../../../components/filter-calendar';
 import { notFound, redirect } from 'next/navigation';
@@ -38,76 +39,42 @@ export default async function SettingsSectionPage({
         <a href="/settings/packages">تلاش دوباره</a>
       </main>
     );
+  const settings = await panelSettings();
   return (
     <>
       <OwnerHeader active="settings" />
       <main className="dashboard settings-main">
-        {section === 'general' ? (
-          <GeneralSettings settings={await panelSettings()} />
-        ) : section === 'webhook' ? (
-          <section className="settings-catalog">
-            <div className="settings-heading">
-              <div>
-                <p className="eyebrow">پنل مدیریت / تنظیمات</p>
-                <h1>وبهوک</h1>
-              </div>
-            </div>
+        <SettingsHeader section={section} settings={settings} />
+        <div className="settings-catalog">
+          {section === 'general' ? (
+            <GeneralSettings settings={settings} />
+          ) : section === 'webhook' ? (
             <WebhookSettings />
-          </section>
-        ) : section === 'telegram' ? (
-          <section className="settings-catalog">
-            <div className="settings-heading">
-              <div>
-                <p className="eyebrow">پنل مدیریت / تنظیمات</p>
-                <h1>ارسال گزارش تلگرام</h1>
-              </div>
-            </div>
-
+          ) : section === 'telegram' ? (
             <TelegramSettings />
-          </section>
-        ) : section === 'security' ? (
-          <>
-            <div className="settings-heading">
-              <div>
-                <p className="eyebrow">پنل مدیریت / تنظیمات</p>
-                <h1>امنیت حساب</h1>
-              </div>
-            </div>
-
+          ) : section === 'security' ? (
             <ChangePassword />
-          </>
-        ) : section === 'initialization' ? (
-          <section
-            className="settings-catalog initialization-settings"
-            aria-label="راه‌اندازی اولیه حسابداری"
-          >
-            <div className="stage" data-staging-billing-mode="no-live-billing">
-              محیط آزمایشی · بدون تغییر موجودی واقعی
-            </div>
-            <div className="settings-heading">
-              <div>
-                <p className="eyebrow">پنل مدیریت / تنظیمات</p>
-                <h1>راه‌اندازی اولیه</h1>
+          ) : section === 'initialization' ? (
+            <section
+              className="initialization-settings"
+              aria-label="راه‌اندازی اولیه حسابداری"
+            >
+              <OpeningBaseline />
+              <details className="catalog-source-panel">
+                <summary>
+                  ابزار راه‌اندازی یک‌بارهٔ پکیج‌ها (در صورت نیاز)
+                </summary>
                 <p className="muted">
-                  دریافت و بازنشانی وضعیت اولیهٔ اکانت‌ها، بدون اتصال وب‌هوک و
-                  بدون ثبت مالی.
+                  اگر پکیج‌ها و گروه‌ها از قبل ثبت شده‌اند، نیازی به اجرای مجدد
+                  این ابزار نیست. ثبت دوباره روی تنظیمات موجود مسدود است.
                 </p>
-              </div>
-            </div>
-
-            <OpeningBaseline />
-            <details className="catalog-source-panel">
-              <summary>ابزار راه‌اندازی یک‌بارهٔ پکیج‌ها (در صورت نیاز)</summary>
-              <p className="muted">
-                اگر پکیج‌ها و گروه‌ها از قبل ثبت شده‌اند، نیازی به اجرای مجدد
-                این ابزار نیست. ثبت دوباره روی تنظیمات موجود مسدود است.
-              </p>
-              <CatalogBootstrap />
-            </details>
-          </section>
-        ) : (
-          <CatalogManagement section={section} />
-        )}
+                <CatalogBootstrap />
+              </details>
+            </section>
+          ) : (
+            <CatalogManagement section={section} />
+          )}
+        </div>
       </main>
     </>
   );

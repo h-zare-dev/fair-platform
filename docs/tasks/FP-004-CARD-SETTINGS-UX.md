@@ -2,7 +2,11 @@
 
 **Scope:** Owner-approved Staging UI redesign of the existing Phase A catalog. This does not enable nightly accounting, upstream Pasarguard credentials, Telegram reporting, live financial posting, or production.
 
-## Navigation and interactions
+## Current navigation
+
+The seven Owner settings routes share one [header and contextual guide](../../apps/web/components/settings-header.tsx). The header distinguishes the filter picker from the accounting calendar. The [current panel map](../PROJECT_BLUEPRINT.md) supersedes the original Staging layout and the [production guide](../deployment/PRODUCTION-SHADOW-INSTALL.md) governs production updates.
+
+## Original Staging navigation and interactions
 
 - `/dashboard` is the operational overview only (received batches, events and errors). Catalog forms and the legacy versioned pricing editor no longer clutter it.
 - `/settings/packages` is a responsive package card grid. Each package displays its **GiB volume, integer duration days and Toman price** with **Copy package**, edit-if-never-assigned and **Assignments/expiration** actions. Copy creates a distinct package identity with a new name/price. All actions use accessible dialogs.

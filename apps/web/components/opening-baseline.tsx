@@ -180,46 +180,51 @@ export function OpeningBaseline() {
             وضعیت: <b>{run.status}</b> · مرحله: <b>{run.phase}</b> · شناسهٔ اجرا:{' '}
             <b>{run.id}</b>
           </p>
-          <p>
-            تعداد گزارش‌شده در منبع:{' '}
-            <b>
-              {run.sourceTotal == null ? '—' : formatInteger(run.sourceTotal)}
-            </b>
-            {' · '}ثبت اولیه: <b>{formatInteger(run.firstPassUsers)}</b>
-            {' · '}بدون تغییر مهم در دو برداشت:{' '}
-            <b>{formatInteger(run.stable)}</b>
-          </p>
-          <p>
-            تغییر در وضعیت/پکیج/مالک: <b>{formatInteger(run.changed)}</b>
-            {' · '}تغییر فقط در مصرف یا زمان ویرایش:{' '}
-            <b>{formatInteger(run.nonMaterialChanged)}</b>
-            {' · '}حذف‌شده: <b>{formatInteger(run.missing)}</b>
-          </p>
-          {run.sourceTotal != null && run.verifiedTotal != null && (
-            <p className="muted">
-              تعداد منبع در اولین برداشت:{' '}
-              <b>{formatInteger(run.sourceTotal)}</b>
-              {' · '}آخرین تعداد مشاهده‌شده:{' '}
-              <b>{formatInteger(run.verifiedTotal)}</b>
-              {' · '}تغییر خالص تعداد:{' '}
-              <b>{formatInteger(run.verifiedTotal - run.sourceTotal)}</b>
-              {' (تعداد دقیق ایجاد و حذف را نشان نمی‌دهد)'}
+          <dl className="finance-facts prefs-stats">
+            {(
+              [
+                ['تعداد گزارش‌شده در منبع', run.sourceTotal],
+                ['ثبت اولیه', run.firstPassUsers],
+                ['بدون تغییر مهم در دو برداشت', run.stable],
+                ['تغییر در وضعیت، پکیج یا مالک', run.changed],
+                ['تغییر فقط در مصرف یا زمان ویرایش', run.nonMaterialChanged],
+                ['حذف‌شده', run.missing],
+              ] as const
+            ).map(([label, count]) => (
+              <div key={label}>
+                <dt>{label}</dt>
+                <dd>{count == null ? '—' : formatInteger(count)}</dd>
+              </div>
+            ))}
+          </dl>
+          <details className="prefs-guide">
+            <summary>جزئیات تطبیق و داده‌های نامشخص</summary>
+            {run.sourceTotal != null && run.verifiedTotal != null && (
+              <p className="muted">
+                تعداد منبع در اولین برداشت:{' '}
+                <b>{formatInteger(run.sourceTotal)}</b>
+                {' · '}آخرین تعداد مشاهده‌شده:{' '}
+                <b>{formatInteger(run.verifiedTotal)}</b>
+                {' · '}تغییر خالص تعداد:{' '}
+                <b>{formatInteger(run.verifiedTotal - run.sourceTotal)}</b>
+                {' (تعداد دقیق ایجاد و حذف را نشان نمی‌دهد)'}
+              </p>
+            )}
+            <p>
+              مالک نامشخص: <b>{formatInteger(run.unknownAdmin)}</b>
+              {' · '}حجم نامشخص/نامحدود:{' '}
+              <b>{formatInteger(run.unknownVolume)}</b>
+              {' · '}مدت قابل اثبات از فیلد صریح On-hold ناموجود:{' '}
+              <b>{formatInteger(run.unknownExactDuration)}</b>
             </p>
-          )}
-          <p>
-            مالک نامشخص: <b>{formatInteger(run.unknownAdmin)}</b>
-            {' · '}حجم نامشخص/نامحدود: <b>{formatInteger(run.unknownVolume)}</b>
-            {' · '}مدت قابل اثبات از فیلد صریح On-hold ناموجود:{' '}
-            <b>{formatInteger(run.unknownExactDuration)}</b>
-          </p>
+          </details>{' '}
           {run.failureCode && (
             <p className="error-banner">علت توقف: {run.failureCode}</p>
           )}
           {run.status === 'COMPLETE' && (
             <p className="muted">
-              تطبیق شناسه‌های برداشت اول پایان یافت. اکانت‌های ساخته‌شده پس از
-              برداشت اول باید با پوشش وب‌هوک‌ها جداگانه آشتی داده شوند؛ این
-              نتیجه فقط آزمایشی است و مجوز محاسبات مالی نیست.
+              تطبیق برداشت اول تمام شد. حساب‌های جدید را با رویدادهای وبهوک
+              بررسی کنید. این نتیجه مجوز شروع حسابداری واقعی نیست.
             </p>
           )}
         </div>

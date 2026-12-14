@@ -26,7 +26,7 @@ The reports page aggregates confirmed bytes and Toman by period. The delivery pr
 
 ## Delivery clock and history
 
-- Saved schedule values override host defaults. The master switch and period switches govern automatic reports. Manual actions can send real messages even when automation is off.
+- Saved schedule values take precedence. Production imports missing legacy settings once and uses application defaults for absent values. The master switch and period switches govern automatic reports. Manual actions can send real messages even when automation is off.
 - Automatic scheduling needs the configured directory and a successful sync today or yesterday with no current sync error. The send time is an earliest start. Close and dispatch are separate loops. A five-minute gap cannot guarantee completion.
 - The scheduler considers a week or month when **yesterday was its last day**. The end must meet the master and period activation dates and the stored `PERIOD_CUTOVER.firstEnd`. A first enabled tick before send time sets that boundary to yesterday, otherwise to today. Earlier activity in an eligible period is included. Missed historical windows require manual preview and confirmation.
 - The stored report body is reused for resend. Delivery attempts are separate from accounting. A successful primary delivery can coexist with a failed management copy. `SENT` means Telegram accepted the message. A lost acknowledgement can cause duplicate delivery.
@@ -44,6 +44,15 @@ A non-null, unverified Next Plan can leave an intake issue after a zero-Toman ac
 - [Period and destination functions](../apps/api/src/owner/application/telegram-report.ts)
 - [Coverage, statement creation, bulk preview, automatic scheduling and dispatch](../apps/api/src/owner/infrastructure/telegram-reporting.ts)
 - [Sparse periods](../tests/integration/telegram-sparse-period.test.ts), [manual activation](../tests/integration/telegram-manual-activation.test.ts) and [announcements](../tests/integration/telegram-broadcast.test.ts)
+
+## Telegram controls
+
+| Settings tab | Effect |
+| --- | --- |
+| Schedule | Master and copy switches save immediately. Save periods and clocks together. Sync refreshes destinations. Close starts nightly accounting. Send sets the earliest dispatch time. |
+| Status and sending | Check the bot and sync without sending statements. A confirmed broadcast sends real messages even in SHADOW. |
+| Manager destinations | Inspect the synced ID, override, effective destination and last message before sending. |
+| Group and pacing | Confirm the management group before saving. Delays use milliseconds. A destination change preserves existing queue targets. |
 
 ## Owner dashboard
 

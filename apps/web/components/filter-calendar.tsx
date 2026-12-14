@@ -41,12 +41,9 @@ export function GeneralSettings({
     );
   const a = settings.accounting;
   return (
-    <section className="settings-catalog">
-      <div className="settings-heading">
-        <h1>تنظیمات عمومی</h1>
-      </div>
+    <section className="prefs-general">
       <form
-        className="filters"
+        className="filters prefs-fields"
         onSubmit={(e) => {
           e.preventDefault();
           const form = new FormData(e.currentTarget);
@@ -96,6 +93,7 @@ export function GeneralSettings({
             maxLength={80}
             defaultValue={settings.systemName}
           />
+          <small>نام پنل و گزارش‌های جدید تلگرام</small>
         </label>
         <label>
           تقویم انتخاب تاریخ فیلترها
@@ -103,16 +101,13 @@ export function GeneralSettings({
             <option value="jalali">شمسی</option>
             <option value="gregorian">میلادی</option>
           </select>
+          <small>فقط برای انتخاب تاریخ در فیلترها</small>
         </label>
         <button disabled={busy}>
           {busy ? 'در حال ذخیره…' : 'ذخیره تنظیمات عمومی'}
         </button>
       </form>
       {error && <p role="alert">{error}</p>}
-      <p className="muted">
-        تقویم فیلترها در همه مرورگرها یکسان است. نام جدید روی گزارش‌های تازه
-        تلگرام هم نمایش داده می‌شود.
-      </p>
       <section className="table-card">
         <div className="section-heading">
           <h2>تنظیمات حسابداری</h2>
@@ -120,30 +115,49 @@ export function GeneralSettings({
         </div>
         <dl className="finance-facts">
           {[
-            ['حسابداری سایه', a.shadow ? 'فعال' : 'غیرفعال'],
-            ['منطقه زمانی', a.zone],
-            ['شروع هفته', weekdays[a.weekStart] ?? a.weekStart],
+            [
+              'حسابداری سایه',
+              a.shadow ? 'فعال' : 'غیرفعال',
+              'ثبت آزمایشی حسابداری بدون دریافت وجه واقعی.',
+            ],
+            ['منطقه زمانی', a.zone, 'مبنای ساعت بستن حساب و ارسال خودکار.'],
+            [
+              'شروع هفته',
+              weekdays[a.weekStart] ?? a.weekStart,
+              'اولین روز هر دورهٔ گزارش هفتگی.',
+            ],
             [
               'تقویم گزارش آرشیو',
               a.reportCalendar === 'jalali' ? 'شمسی' : 'میلادی',
+              'مبنای دوره‌های آرشیو، مستقل از تقویم فیلترها.',
             ],
             [
               'تطبیق ویرایش و ریست در ثبت شبانه',
               a.nightlyWindow.toLocaleString('fa-IR') + ' ثانیه',
+              'حداکثر فاصله برای بررسی ارتباط ویرایش و ریست در ثبت شبانه.',
             ],
             [
               'تطبیق در بازپخش',
               a.replayWindow.toLocaleString('fa-IR') + ' ثانیه',
+              'بازهٔ بررسی ارتباط رویدادها هنگام پردازش دوبارهٔ آرشیو.',
             ],
             [
               'مهلت دریافت پس از نیمه‌شب',
               a.graceMinutes.toLocaleString('fa-IR') + ' دقیقه',
+              'فرصت رسیدن رویدادهای روز قبل پس از نیمه‌شب.',
             ],
-            ['اعتبار حذف در بازپخش', a.replayCredit ? 'فعال' : 'غیرفعال'],
-          ].map(([label, value]) => (
+            [
+              'اعتبار حذف در بازپخش',
+              a.replayCredit ? 'فعال' : 'غیرفعال',
+              'بررسی اعتبار آخرین خرید قابل اثبات هنگام حذف حساب در بازپخش.',
+            ],
+          ].map(([label, value, hint]) => (
             <div key={label}>
               <dt>{label}</dt>
-              <dd>{value}</dd>
+              <dd>
+                {value}
+                <small>{hint}</small>
+              </dd>
             </div>
           ))}
         </dl>

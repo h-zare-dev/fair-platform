@@ -57,6 +57,24 @@ def docker(*args):
     return subprocess.check_output(["docker", *args], text=True).strip()
 
 
+def legacy_status(legacy, containers):
+    if not legacy.exists() and not legacy.is_symlink():
+        return "LEGACY_ABSENT"
+    if legacy.is_symlink() or not legacy.is_dir():
+        return "LEGACY_UNSAFE_KEEP"
+    # Includes stopped containers, mounts, and Compose working_dir/config_files labels.
+    if any(str(legacy) in json.dumps(container) for container in containers):
+        return "LEGACY_REFERENCED_KEEP"
+    return "LEGACY_UNREFERENCED_OWNER_REVIEW"
+
+
+def confirm_cleanup(dirs, tags, dumps, read=input):
+    if not (dirs or tags or dumps):
+        print("NOTHING_TO_REMOVE")
+        return False
+    return read("Type DELETE to apply this cleanup plan: ").strip() == "DELETE"
+
+
 def plan(settings, releases, backups):
     for folder in (settings, releases, backups):
         directory(folder)
@@ -117,18 +135,17 @@ def plan(settings, releases, backups):
         if (repo in {PREFIX + app for app in APPS} and SHA.fullmatch(tag)
                 and tag not in keep and image_id not in protected):
             tags.append(repo + ":" + tag)
-    # Legacy path remains while any container references it (including PostgreSQL labels).
+    # Never remove the legacy checkout as part of routine retention.
     legacy = releases.parent / "fair-platform"
-    if legacy.exists() and str(legacy) not in references:
-        directory(legacy)
-        # Never delete arbitrary legacy files automatically; report for Owner inspection.
-        print("LEGACY_UNREFERENCED_REVIEW", legacy)
+    print(legacy_status(legacy, containers), legacy)
     return dirs, tags, backup_candidates(backups)
 
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--apply", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--apply", action="store_true")
+    mode.add_argument("--interactive", action="store_true")
     parser.add_argument("--upgrade-lock-held", action="store_true")
     args = parser.parse_args()
     if os.geteuid() != 0:
@@ -149,7 +166,12 @@ def main():
             print("BUNDLE", path.name)
         for path, _ in dumps:
             print("BACKUP", path.name)
-        if not args.apply:
+        if args.interactive:
+            # Preview and confirmation use the same locked plan.
+            if not confirm_cleanup(dirs, tags, dumps):
+                print("CLEANUP_CANCELLED_OR_EMPTY")
+                return
+        elif not args.apply:
             print("DRY_RUN_ONLY")
             return
         for tag in tags:

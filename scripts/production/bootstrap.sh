@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# One public entry point: install | update | host | directory. Fetch deployment files only.
+# Owner-operated installation, update and maintenance entry point.
 set -euo pipefail
 umask 077
 
@@ -18,13 +18,13 @@ installed=false
 [[ -f /etc/fair-production/installed ]] && installed=true
 if [[ "$mode" == auto ]]; then
   if [[ "$installed" == true ]]; then
-    printf '\nFair Platform Manager\n1) Update\n2) Backup\n3) Restore\n4) Cleanup (preview)\n5) Change host\n6) PasarGuard settings\n0) Exit\nChoice: '
+    printf '\nFair Platform Manager\n1) Update\n2) Backup\n3) Restore\n4) Cleanup (preview and confirm)\n5) Change host\n6) PasarGuard settings\n0) Exit\nChoice: '
     read -r choice
     case "$choice" in
       1|u|U) mode=update ;;
       2) mode=backup ;;
       3) mode=restore ;;
-      4) mode=cleanup ;;
+      4) mode=cleanup; menu_cleanup=true ;;
       5|h|H) mode=host ;;
       6|d|D) mode=directory ;;
       0) exit 0 ;;
@@ -126,6 +126,10 @@ elif [[ "$mode" == restore ]]; then
   bash "$active/scripts/production/restore.sh"
 elif [[ "$mode" == cleanup ]]; then
   [[ -f "$active/scripts/production/retention.py" ]] || die 'Update first.'
+  if [[ "${menu_cleanup:-false}" == true ]]; then
+    python3 "$active/scripts/production/retention.py" --interactive
+    exit
+  fi
   case "${2:-}" in
     '') python3 "$active/scripts/production/retention.py" ;;
     --apply) python3 "$active/scripts/production/retention.py" --apply ;;

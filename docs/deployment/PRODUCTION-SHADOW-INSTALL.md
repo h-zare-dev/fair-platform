@@ -161,11 +161,25 @@ Refresh the local installer from the reviewed active bundle after the update:
 `install -m 0700 "$(cat /etc/fair-production/active-bundle)/scripts/production/bootstrap.sh" /root/fair-platform-install.sh`.
 Use `backup` for a manual local dump, `restore` for a same-release recovery
 rehearsal and explicitly approved maintenance cutover, `cleanup` for a preview, and `cleanup --apply` to apply retention.
+Menu option 4 previews the exact locked cleanup plan and requires typing
+`DELETE` before applying it. An empty plan exits without prompting. The
+standalone `cleanup` command remains a read-only preview. Explicit
+`cleanup --apply` retains its existing behavior.
 A successful update attempts retention; failure is a warning, not rollback.
 Retain the active and two most recently archived installed releases and any
 referenced bundle/image. Retain seven ordinary dumps; migration, rescue and
-pre-metadata dumps are never pruned. History, secrets, volumes, networks,
-legacy checkout, PostgreSQL and GHCR are not pruned. Never delete registry
+pre-metadata dumps are never pruned automatically. Their migration origin
+cannot be established from a filename or archive checksum. An Owner may
+manually retire them only after making and verifying a new backup and
+accepting the loss of historical recovery points; do not fabricate metadata.
+History, secrets, volumes, networks, legacy checkout, PostgreSQL and GHCR
+are not pruned. Cleanup explicitly reports whether the legacy directory is
+absent, unsafe, referenced by a container (including stopped containers and
+Compose metadata), or unreferenced and awaiting Owner review. Do not
+recreate PostgreSQL just to change its Compose labels or reclaim a tiny
+directory. An unreferenced status does not establish that external scripts,
+timers or operators no longer depend on the directory; manually audit them
+before retiring it. Never delete registry
 images without an inventory of every installation and rollback dependency.
 
 New backups retain object ACL and ownership information, record the release,

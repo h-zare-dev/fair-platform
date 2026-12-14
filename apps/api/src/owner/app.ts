@@ -141,6 +141,11 @@ const directoryQuery = z
       .default(25),
   })
   .strict();
+import {
+  type PanelSettings,
+  displayInput,
+  deliveryInput,
+} from './infrastructure/panel-settings.js';
 const telegramDay = z.string().refine((value) => {
   try {
     parseJalaliDate(value);
@@ -279,6 +284,7 @@ export async function createOwnerApi(
   replayAudit?: PostgresReplayShadowAudit,
   webhookSecret?: string,
   telegram?: TelegramReporting,
+  panel?: PanelSettings,
 ): Promise<NestFastifyApplication> {
   const operations = new OwnerOperations(reader);
   async function requireOwner(req: FastifyRequest) {
@@ -355,6 +361,34 @@ export async function createOwnerApi(
     `${COOKIE}=${token}; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=${maxAge}`;
   @Controller('api/v1/owner')
   class OwnerController {
+    @Get('settings/general') async general(@Req() req: FastifyRequest) {
+      await requireOwner(req);
+      if (!panel) throw new HttpException('SETTINGS_UNAVAILABLE', 503);
+      return panel.read();
+    }
+    @Post('settings/general') async saveGeneral(@Req() req: FastifyRequest) {
+      csrf(req);
+      await requireOwner(req);
+      if (!panel) throw new HttpException('SETTINGS_UNAVAILABLE', 503);
+      if (!(await panel.save(input(displayInput, req.body))))
+        throw new HttpException('STALE_SETTINGS', 409);
+      return panel.read();
+    }
+    @Post('telegram/delivery-settings') async delivery(
+      @Req() req: FastifyRequest,
+    ) {
+      return telegramWrite(
+        req,
+        z
+          .object({
+            delivery: deliveryInput,
+            previousGroup: z.string().nullable(),
+          })
+          .strict(),
+        ({ delivery, previousGroup }) =>
+          telegram!.setDelivery(delivery, previousGroup),
+      );
+    }
     @Get('telegram/status') async telegramStatus(@Req() req: FastifyRequest) {
       await requireOwner(req);
       if (!telegram) throw new HttpException('TELEGRAM_UNAVAILABLE', 503);

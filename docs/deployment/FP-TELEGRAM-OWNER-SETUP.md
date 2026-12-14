@@ -15,24 +15,15 @@ Compose file secret. Do not chmod the secrets `0644` to work around this.
 | `${SECRETS_DIR}/telegram_bot_token` | Token issued by BotFather; mounted only for `owner-api` |
 | `${SECRETS_DIR}/pasarguard_admin_api_key` | Dedicated **read-only** PasarGuard API key; only `admins:read` needed for `GET /api/admins`; mounted only for `owner-api` |
 
-Use the **separate** `docker/production/telegram.env.example` template to create
-`/etc/fair-production/telegram.env` (root:root, `0600`). This is a Compose
-`--env-file`; it is intentionally **not** `release.env`, whose allowlist and
-digest pinning must remain protected. Never put tokens or API keys in the ENV
-file or Docker Compose source. Staging's optional `compose.telegram.yml` works
-the same way; it is **not** part of the automatic staging release.
-
-| ENV name | Example or default | Meaning |
-| --- | --- | --- |
-| `PASARGUARD_BASE_URL` | `https://panel.example` | Verified PasarGuard HTTPS host; no path |
-| `FAIR_TIME_ZONE` | `Asia/Tehran` | Must match Fair's unchanged SHADOW reporting timezone |
-| `FAIR_TELEGRAM_LOG_CHAT_ID` | `-100…` | Numeric management group/supergroup chat ID; never a public invite link |
-| `FAIR_TELEGRAM_SYNC_TIME` | `23:50` | Daily local PasarGuard ID synchronization |
-| `FAIR_TELEGRAM_SEND_TIME` | `02:40` | Earliest local automatic dispatch; **after** nightly accounting close |
-| `FAIR_TELEGRAM_SEND_INTERVAL_MS` | `1500` | Global minimum time between delivery starts; code enforces 1200 ms minimum |
-| `FAIR_TELEGRAM_GROUP_INTERVAL_MS` | `4000` | Group/copy minimum interval; code enforces 3200 ms minimum |
-
-The seven required host settings above accept one optional branding key, `FAIR_SYSTEM_NAME`. The host supplies clock defaults. Saved schedule settings take precedence. Check the effective times in the panel. A later send time gives the closer time to run but cannot override missing evidence.
+Production uses the existing verified PasarGuard base URL from `directory.env`.
+For a new opt-in installation, provision both secrets first. Create an empty, root-owned
+`/etc/fair-production/telegram.enabled` (0600) before the approved setup or upgrade.
+The marker only selects secret mounts. Automatic reporting remains an Owner choice.
+Configure the numeric management group ID and pacing under Telegram → گروه و سرعت ارسال.
+The global and group defaults are 1500 and 4000 ms. Minimums are 1200 and 3200 ms.
+Confirm the destination before saving. Already queued messages keep their original destination.
+Use the schedule tab for close, sync, send and period selection. Save general display
+preferences under General. Financial parameters here are informational only.
 
 The optional overlay itself binds `FAIR_TELEGRAM_BOT_TOKEN_FILE` and
 `FAIR_TELEGRAM_PASARGUARD_API_KEY_FILE` to `/run/secrets/…`. Keep them out of
@@ -46,17 +37,17 @@ review missing and overridden IDs, then verify the exact destination before send
 
 1. Check the [production upgrade guide](PRODUCTION-SHADOW-INSTALL.md). Telegram report, message and schedule migrations are distinct reviewed transitions. Verify the installed predecessor, recovery evidence and exact candidate. Never run a generic migration against production.
 
-2. The production updater loads `compose.telegram.yml` **only when** an Owner
-   separately provisions `/etc/fair-production/telegram.env` (root:root,
-   `0600`) and both secrets, and confirms the interactive prompt. No Telegram
-   credentials are copied to `release.env`, the immutable Docker definitions,
-   or the repository. The updater verifies secret file ownership and mode,
-   then validates the merged Compose configuration. Without `telegram.env`,
-   the overlay stays absent and Telegram cannot connect.
-   The updater rejects any extra Telegram ENV keys (including `POSTGRES_IMAGE`,
-   `DATABASE_URL`, `SECRETS_DIR` or `FAIR_SHADOW_ENABLED`), malformed local
-   times, timezone changes, invalid chat IDs, dangerously fast pacing, and a
-   PasarGuard URL that disagrees with `directory.env`. Use the seven required non-secret values and optional system name only.
+2. Upgrading from `f51046d686cdb881731ab886f23ce09bcf41c4ea` requires the supervised
+   panel-settings transition. Keep the existing root-only telegram.env and shadow-schedule.env
+   in place. The updater validates both before importing preferences over stdin. Existing
+   database schedule keys win, including enabled periods and custom times. The import is
+   retry-safe. It does not requeue reports, change automatic activation or recalculate days.
+   After healthy activation the old files move to `history/*.env.pre-panel` and previous
+   release manifests to `history/releases/` under /etc/fair-production. No images are pruned.
+   Verify the group, clocks, intervals, report periods and activation state in the panel.
+   For manual recovery of the prior bundle, restore the matching release manifest and original
+   root-only configuration files from history before starting the old application.
+   Retain the additive table. Reconcile any settings edits made since cutover before rollback.
 3. Migration **must run before** replacing the Owner API; the upgrader uses the applicable dedicated migration command after an existing-data `pg_dump` and independent
    operator confirmation. It checks the **same running PostgreSQL container ID
    and `fair-production_postgres_data` mount** before and after the migration

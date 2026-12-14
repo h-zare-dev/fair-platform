@@ -14,6 +14,11 @@ type Status = {
   };
   sourceConfigured: boolean;
   managementConfigured: boolean;
+  delivery?: {
+    managementChatId: string | null;
+    intervalMs: number;
+    groupIntervalMs: number;
+  };
   recipients: number;
   lastSync: string | null;
   lastSyncError: string | null;
@@ -36,6 +41,7 @@ type Recipient = {
 };
 
 const syncErrors: Record<string, string> = {
+  STALE_DESTINATION: 'مقصد تغییر کرده است. وضعیت را به‌روز کنید.',
   SEND_BEFORE_CLOSE:
     'زمان ارسال باید پس از زمان بستن حساب یا هم‌زمان با آن باشد.',
   ADMIN_MESSAGE_RATE_LIMITED: 'برای ارسال مجدد به این مقصد، ۳۰ ثانیه صبر کنید.',
@@ -179,17 +185,19 @@ export function TelegramSettings() {
   return (
     <section className="table-card" dir="rtl" aria-label="تنظیمات تلگرام">
       <nav className="v-tabs" aria-label="بخش‌های تلگرام">
-        {['زمان‌بندی', 'وضعیت و ارسال', 'مقصد مدیران'].map((title, i) => (
-          <button
-            type="button"
-            key={title}
-            aria-pressed={tab === i}
-            className={tab === i ? '' : 'secondary'}
-            onClick={() => setTab(i)}
-          >
-            {title}
-          </button>
-        ))}
+        {['زمان‌بندی', 'وضعیت و ارسال', 'مقصد مدیران', 'گروه و سرعت ارسال'].map(
+          (title, i) => (
+            <button
+              type="button"
+              key={title}
+              aria-pressed={tab === i}
+              className={tab === i ? '' : 'secondary'}
+              onClick={() => setTab(i)}
+            >
+              {title}
+            </button>
+          ),
+        )}
       </nav>
       <p className="muted">
         زمان‌ها به وقت تهران است. ارسال دستی حتی با زمان‌بندی خاموش امکان‌پذیر
@@ -328,6 +336,83 @@ export function TelegramSettings() {
                 </button>
               </form>
             )}
+          </div>
+          <div hidden={tab !== 3}>
+            {settings.delivery && (
+              <form
+                key={JSON.stringify(settings.delivery)}
+                className="filters"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  const form = new FormData(event.currentTarget);
+                  const previousGroup =
+                    settings.delivery?.managementChatId ?? null;
+                  const group = form.get('group');
+                  if (typeof group !== 'string') return;
+                  const managementChatId = group.trim();
+                  if (
+                    previousGroup !== managementChatId &&
+                    !window.confirm(
+                      'گزارش‌های جدید مدیریت به گروه ' +
+                        managementChatId +
+                        ' ارسال شوند؟ پیام‌های در صف مقصد قبلی را حفظ می‌کنند.',
+                    )
+                  )
+                    return;
+                  void send(
+                    'delivery-settings',
+                    {
+                      previousGroup,
+                      delivery: {
+                        managementChatId,
+                        intervalMs: Number(form.get('interval')),
+                        groupIntervalMs: Number(form.get('groupInterval')),
+                      },
+                    },
+                    () => 'تنظیمات ارسال ذخیره شد.',
+                  );
+                }}
+              >
+                <label>
+                  شناسه گروه مدیریت
+                  <input
+                    name="group"
+                    required
+                    dir="ltr"
+                    pattern="-[1-9][0-9]{1,18}"
+                    maxLength={20}
+                    defaultValue={settings.delivery.managementChatId ?? ''}
+                  />
+                </label>
+                <label>
+                  فاصله ارسال پیام (میلی‌ثانیه)
+                  <input
+                    name="interval"
+                    type="number"
+                    min={1200}
+                    max={300000}
+                    required
+                    defaultValue={settings.delivery.intervalMs}
+                  />
+                </label>
+                <label>
+                  فاصله ارسال گروه (میلی‌ثانیه)
+                  <input
+                    name="groupInterval"
+                    type="number"
+                    min={3200}
+                    max={300000}
+                    required
+                    defaultValue={settings.delivery.groupIntervalMs}
+                  />
+                </label>
+                <button disabled={busy}>ذخیره تنظیمات ارسال</button>
+              </form>
+            )}
+            <p className="muted">
+              تغییر گروه روی پیام‌های در صف اثر ندارد. حداقل فاصله برای پیام‌ها
+              ۱۲۰۰ و برای گروه ۳۲۰۰ میلی‌ثانیه است.
+            </p>
           </div>
           <div hidden={tab !== 1}>
             <p>

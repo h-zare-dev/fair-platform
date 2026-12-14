@@ -64,6 +64,7 @@ services:
     environment:
       OWNER_ORIGIN: https://${OWNER_HOST:?Owner DNS name or IPv4 address required in site.env}
       FAIR_SYSTEM_NAME: ${FAIR_SYSTEM_NAME:-}
+      FAIR_FILTER_CALENDAR: ${FAIR_FILTER_CALENDAR:-jalali}
       FAIR_TIME_ZONE: ${FAIR_TIME_ZONE:-Asia/Tehran}
       FAIR_REPORT_CALENDAR: ${FAIR_REPORT_CALENDAR:-jalali}
       FAIR_REPORT_WEEK_START_DAY: ${FAIR_REPORT_WEEK_START_DAY:-SATURDAY}

@@ -96,6 +96,8 @@ export function classifyCreate(
 }
 
 /** Classify a single account's Update/Reset events at its admin/day close. */
+export const nightlyMatchSeconds = 300;
+export const receiptGraceMinutes = 10;
 export function classifyRenewals(events: CreateRow[], rules: Rule[]) {
   const result = new Map<string, Classified>();
   const hold = (event: CreateRow, reason: string) =>
@@ -147,7 +149,7 @@ export function classifyRenewals(events: CreateRow[], rules: Rule[]) {
     second.source_enqueued_at.getTime() - first.source_enqueued_at.getTime();
   if (
     delta < 0 ||
-    delta > 300000 ||
+    delta > nightlyMatchSeconds * 1000 ||
     first.action === second.action ||
     changes.some((e) => e.event_status !== 'READY_FOR_ACCOUNTING') ||
     events.indexOf(second) !== events.indexOf(first) + 1
@@ -272,7 +274,8 @@ export class NightlyShadow {
       const start = window.fromUtc;
       const end = window.untilUtc!;
       // Never close a day until its *next* local midnight and receipt grace have passed.
-      if (Date.parse(end) + 10 * 60_000 > now.getTime()) return false;
+      if (Date.parse(end) + receiptGraceMinutes * 60_000 > now.getTime())
+        return false;
       const [closed] = await tx.query<{ id: string }[]>(
         `SELECT id::text FROM fair_shadow_days
          WHERE source_instance_id=$1 AND billing_admin_id=$2 AND local_day=$3`,

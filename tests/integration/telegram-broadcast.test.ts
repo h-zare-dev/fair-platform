@@ -1,3 +1,7 @@
+import {
+  PanelSettings,
+  importPanelSettings,
+} from '../../apps/api/dist/owner/infrastructure/panel-settings.js';
 import { expect, it, vi } from 'vitest';
 import { startPostgres } from '../helpers/postgres.js';
 import { createOwnerDataSource } from '../../apps/api/dist/owner/infrastructure/database.js';
@@ -21,6 +25,7 @@ it('upgrades the outbox and broadcasts exact text under production-like runtime 
     await db.undoLastMigration({ transaction: 'all' });
     await db.undoLastMigration({ transaction: 'all' });
 
+    await db.undoLastMigration({ transaction: 'all' });
     await db.undoLastMigration({ transaction: 'all' });
     // Existing report and fixed test rows must survive an in-place migration.
     await db.query(
@@ -50,6 +55,7 @@ it('upgrades the outbox and broadcasts exact text under production-like runtime 
       'TelegramMessages1792900000000',
       'TelegramSchedule1793000000000',
       'IssueResolution1793100000000',
+      'PanelSettings1793200000000',
     ]);
     expect(await db.query('SELECT body FROM fair_telegram_reports')).toEqual([
       { body: 'original report' },
@@ -80,6 +86,67 @@ it('upgrades the outbox and broadcasts exact text under production-like runtime 
         sendTime: '00:20',
       }),
     ).resolves.toMatchObject({ sendTime: '00:20' });
+
+    const delivery = {
+      managementChatId: '-100999990001',
+      intervalMs: 1500,
+      groupIntervalMs: 4000,
+    };
+    const legacy = {
+      systemName: 'Fair',
+      filterCalendar: 'jalali',
+      closeTime: '00:20',
+      syncTime: '23:50',
+      sendTime: '00:50',
+      delivery,
+    };
+    await importPanelSettings(db, legacy);
+    expect(await service.status()).toMatchObject({
+      enabled: false,
+      copyToManagement: false,
+      closeTime: '00:10',
+      sendTime: '00:20',
+      syncTime: '23:50',
+      periods: { day: true, week: true, month: false },
+      delivery,
+    });
+    const panel = new PanelSettings(runtime, '', 'jalali', {
+      zone: 'Asia/Tehran',
+      weekStart: 'SATURDAY',
+      reportCalendar: 'jalali',
+      shadow: true,
+      replayCredit: false,
+      replayWindow: 600,
+      nightlyWindow: 300,
+      graceMinutes: 10,
+    });
+    const edit = {
+      systemName: 'Updated',
+      filterCalendar: 'gregorian' as const,
+      revision: '0',
+    };
+    expect(await panel.save(edit)).toBe(true);
+    expect(await panel.save(edit)).toBe(false);
+    const changed = {
+      ...delivery,
+      intervalMs: 1600,
+      managementChatId: '-100999990002',
+    };
+    await service.setDelivery(changed, delivery.managementChatId);
+    await expect(
+      service.setDelivery(delivery, delivery.managementChatId),
+    ).rejects.toThrow();
+    await importPanelSettings(db, legacy);
+    expect(await panel.read()).toMatchObject({
+      ...edit,
+      revision: '1',
+      accounting: { reportCalendar: 'jalali' },
+    });
+    expect(await service.status()).toMatchObject({ delivery: changed });
+    await service.setDelivery(delivery, changed.managementChatId);
+    expect(await db.query('SELECT body FROM fair_telegram_reports')).toEqual([
+      { body: 'original report' },
+    ]);
 
     // This used to fail because FOR UPDATE required privileges on the audit table.
     await expect(service.testAll()).resolves.toEqual({ queued: 2, missing: 1 });

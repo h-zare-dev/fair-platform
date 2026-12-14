@@ -631,3 +631,26 @@ tr[data-selected='true'] {
     padding-top: 0;
   }
 }
+.finance-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
+  gap: 12px;
+  padding: 16px;
+}
+.finance-facts div {
+  padding: 14px;
+  background: var(--surface-soft);
+  border-radius: 12px;
+  border: 1px solid var(--line);
+}
+.finance-facts dt {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+.finance-facts dd {
+  margin: 8px 0 0;
+  font-weight: 700;
+}
+.finance-facts + .v-link {
+  margin: 0 16px 16px;
+}

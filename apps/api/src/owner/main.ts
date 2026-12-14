@@ -18,7 +18,12 @@ import { PostgresCatalogStore } from './infrastructure/catalog-store.js';
 import { PasarguardAdminDirectory } from './infrastructure/admin-directory.js';
 import { PasarguardSecretAuthenticator } from './infrastructure/webhook-secret.js';
 import { PostgresShadowReader } from './infrastructure/shadow-reader.js';
-import { NightlyShadow } from './infrastructure/nightly-shadow.js';
+import { PanelSettings } from './infrastructure/panel-settings.js';
+import {
+  NightlyShadow,
+  nightlyMatchSeconds,
+  receiptGraceMinutes,
+} from './infrastructure/nightly-shadow.js';
 import { TelegramReporting } from './infrastructure/telegram-reporting.js';
 import { TelegramBotClient } from './infrastructure/telegram-client.js';
 import { TelegramAdminSource } from './infrastructure/telegram-admin-sync.js';
@@ -54,6 +59,7 @@ async function main() {
       FAIR_SHADOW_DELETE_CREDIT_ENABLED: z
         .enum(['true', 'false'])
         .default('false'),
+      FAIR_FILTER_CALENDAR: z.enum(['jalali', 'gregorian']).default('jalali'),
       FAIR_SYSTEM_NAME: z.string().trim().max(80).default(''),
       FAIR_TELEGRAM_BOT_TOKEN_FILE: z.string().default(''),
       FAIR_TELEGRAM_PASARGUARD_API_KEY_FILE: z.string().default(''),
@@ -220,6 +226,21 @@ async function main() {
       replayAudit,
       ingest?.webhookSecret,
       telegram,
+      new PanelSettings(
+        db,
+        config.FAIR_SYSTEM_NAME,
+        config.FAIR_FILTER_CALENDAR,
+        {
+          zone: config.FAIR_TIME_ZONE,
+          weekStart: reportWeekStart,
+          reportCalendar,
+          shadow: !!nightly,
+          replayCredit: config.FAIR_SHADOW_DELETE_CREDIT_ENABLED === 'true',
+          replayWindow: config.FAIR_CORRELATION_WINDOW_SECONDS,
+          nightlyWindow: nightlyMatchSeconds,
+          graceMinutes: receiptGraceMinutes,
+        },
+      ),
     );
     let processing = false;
     const ingestionLoop = setInterval(() => {

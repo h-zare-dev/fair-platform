@@ -36,6 +36,7 @@ async function main() {
       'TelegramMessages1792900000000',
       'TelegramSchedule1793000000000',
       'IssueResolution1793100000000',
+      'PanelSettings1793200000000',
     ];
     const configuredMigrations = db.migrations
       .map((m) => m.name ?? m.constructor.name)
@@ -71,6 +72,7 @@ async function main() {
       'dist/owner/infrastructure/telegram-message-migration.js',
       'dist/owner/infrastructure/telegram-schedule-migration.js',
       'dist/owner/infrastructure/issue-resolution-migration.js',
+      'dist/owner/infrastructure/panel-settings-migration.js',
     ];
     const hashes: Record<string, string> = {};
     for (const file of files)

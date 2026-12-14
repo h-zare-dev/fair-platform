@@ -48,8 +48,15 @@ type ScheduleUpdate = {
   syncTime?: string | undefined;
   sendTime?: string | undefined;
 };
+type DeliverySettings = {
+  managementChatId: string;
+  intervalMs: number;
+  groupIntervalMs: number;
+};
 type SettingsRow = {
+  system_name?: string | null;
   schedule: ScheduleUpdate & {
+    delivery?: DeliverySettings;
     starts?: Partial<Record<TelegramPeriod, string>>;
   };
   enabled: boolean;
@@ -123,9 +130,47 @@ export class TelegramReporting {
     return this.clocks(await this.getSettings()).closeTime;
   }
 
+  private delivery(settings: SettingsRow) {
+    return (
+      settings.schedule?.delivery ?? {
+        managementChatId: this.logChatId,
+        intervalMs: this.intervalMs,
+        groupIntervalMs: this.groupIntervalMs,
+      }
+    );
+  }
+
+  async setDelivery(delivery: DeliverySettings, previousGroup: string | null) {
+    await this.db.transaction(async (tx) => {
+      const [row] = await tx.query<SettingsRow[]>(
+        'SELECT schedule FROM fair_telegram_settings WHERE id=1 FOR UPDATE',
+      );
+      if (!row) throw new Error('TELEGRAM_SETTINGS_MISSING');
+      const old = this.delivery(row);
+      if (old.managementChatId !== previousGroup)
+        throw new TelegramReportBlocked('STALE_DESTINATION');
+      await tx.query(
+        `UPDATE fair_telegram_settings SET schedule=jsonb_set(schedule,'{delivery}',$1::jsonb),changed_at=now() WHERE id=1`,
+        [JSON.stringify(delivery)],
+      );
+      await tx.query(
+        `INSERT INTO fair_telegram_owner_actions(action,detail) VALUES('SETTINGS',$1::jsonb)`,
+        [
+          JSON.stringify({
+            destinationChanged:
+              old.managementChatId !== delivery.managementChatId,
+            intervalMs: delivery.intervalMs,
+            groupIntervalMs: delivery.groupIntervalMs,
+          }),
+        ],
+      );
+    });
+    return { saved: true };
+  }
+
   private async getSettings(): Promise<SettingsRow> {
     const rows = await this.db.query<SettingsRow[]>(
-      'SELECT enabled,enabled_since_day,copy_to_management,changed_at,schedule FROM fair_telegram_settings WHERE id=1',
+      'SELECT enabled,enabled_since_day,copy_to_management,changed_at,schedule,(SELECT system_name FROM fair_panel_settings WHERE id=1) AS system_name FROM fair_telegram_settings WHERE id=1',
     );
     if (!rows[0]) throw new Error('TELEGRAM_SETTINGS_MISSING');
     return rows[0];
@@ -169,7 +214,8 @@ export class TelegramReporting {
       botConfigured: this.bot.configured,
       connection: this.lastConnection,
       sourceConfigured: this.source !== null,
-      managementConfigured: this.logChatId !== null,
+      managementConfigured: this.delivery(settings).managementChatId !== null,
+      delivery: this.delivery(settings),
       recipients: Number(count[0]?.count ?? '0'),
       lastSync: sync[0]?.last_success_at ?? null,
       lastSyncError: sync[0]?.last_error ?? null,
@@ -287,6 +333,7 @@ export class TelegramReporting {
   }
 
   async recipients() {
+    const { managementChatId } = this.delivery(await this.getSettings());
     const list = await this.db.query<
       (Recipient & {
         synced_at: Date | null;
@@ -313,7 +360,7 @@ export class TelegramReporting {
       syncedChatId: row.synced_chat_id,
       manualChatId: row.manual_chat_id,
       effectiveChatId:
-        row.manual_chat_id || row.synced_chat_id || this.logChatId,
+        row.manual_chat_id || row.synced_chat_id || managementChatId,
       disabled: row.disabled,
       syncedAt: row.synced_at,
       messageStatus: row.message_status,
@@ -656,6 +703,7 @@ export class TelegramReporting {
     adminId: string,
     period: TelegramPeriod,
     date: string,
+    systemName: string,
   ): Promise<StatementRow> {
     const bounds = completePeriodBounds(date, period, this.weekStart);
     if (bounds.end >= this.day())
@@ -748,7 +796,7 @@ export class TelegramReporting {
       );
       const name = adminId === '0' ? 'ALL_ADMINS' : owner?.username || adminId;
       const body = renderTelegramReport({
-        systemName: this.systemName,
+        systemName,
         adminName: name,
         period,
         startDay: bounds.start,
@@ -818,7 +866,12 @@ export class TelegramReporting {
               ],
             )
           )[0]
-        : await this.createStatement(adminId, period, date);
+        : await this.createStatement(
+            adminId,
+            period,
+            date,
+            settings.system_name ?? this.systemName,
+          );
     if (!report) throw new TelegramReportBlocked('REPORT_NOT_READY');
     const [recipient] = await this.db.query<Recipient[]>(
       `SELECT billing_admin_id::text,username,synced_chat_id::text,manual_chat_id::text,disabled
@@ -826,15 +879,16 @@ export class TelegramReporting {
       [adminId],
     );
     if (recipient?.disabled) throw new TelegramReportBlocked('ADMIN_DISABLED');
+    const { managementChatId } = this.delivery(settings);
     const targets = (
       adminId === '0'
-        ? this.logChatId
-          ? [{ role: 'LOG' as const, chatId: this.logChatId }]
+        ? managementChatId
+          ? [{ role: 'LOG' as const, chatId: managementChatId }]
           : []
         : telegramTargets(
             recipient?.synced_chat_id ?? null,
             recipient?.manual_chat_id ?? null,
-            this.logChatId,
+            managementChatId,
             settings.copy_to_management,
           )
     ).filter(
@@ -954,7 +1008,7 @@ export class TelegramReporting {
       const targets = telegramTargets(
         recipient?.syncedChatId ?? null,
         recipient?.manualChatId ?? null,
-        this.logChatId,
+        this.delivery(settings).managementChatId,
         settings.copy_to_management,
       );
       const role = targets[0]?.role;
@@ -1190,21 +1244,27 @@ export class TelegramReporting {
             if (!(error instanceof TelegramReportBlocked)) throw error;
           }
         }
-        await this.queueAggregate(period, yesterday);
+        await this.queueAggregate(period, yesterday, settings);
       }
       if (
         this.periodEnabled(settings, 'day') &&
         yesterday >=
           (settings.schedule?.starts?.day ?? settings.enabled_since_day)
       )
-        await this.queueAggregate('day', yesterday);
+        await this.queueAggregate('day', yesterday, settings);
     } finally {
       this.scheduling = false;
     }
   }
 
-  private async queueAggregate(period: TelegramPeriod, date: string) {
-    if (!this.logChatId) return;
+  private async queueAggregate(
+    period: TelegramPeriod,
+    date: string,
+    settings: SettingsRow,
+  ) {
+    const { managementChatId } = this.delivery(settings);
+    if (!managementChatId) return;
+    const systemName = settings.system_name ?? this.systemName;
     const bounds = completePeriodBounds(date, period, this.weekStart);
     const coverage = await this.coverage(period, bounds);
     if (!coverage.complete || coverage.unfinished.size) return;
@@ -1251,7 +1311,7 @@ export class TelegramReporting {
       count,
     }));
     const body = renderTelegramReport({
-      systemName: this.systemName,
+      systemName,
       adminName: 'ALL_ADMINS',
       period,
       startDay: bounds.start,
@@ -1295,7 +1355,7 @@ export class TelegramReporting {
        (report_id,kind,target_role,chat_id,body,requested_by)
        VALUES($1::bigint,'REPORT','LOG',$2::bigint,$3,'AUTO')
        ON CONFLICT DO NOTHING`,
-      [report.id, this.logChatId, report.body],
+      [report.id, managementChatId, report.body],
     );
   }
 
@@ -1318,11 +1378,12 @@ export class TelegramReporting {
 
   /** One per process tick, durably claimed; no network call under an open SQL lock. */
   async dispatchOne(now: Date = new Date()) {
-    if (this.sending || now.getTime() - this.lastSendAt < this.intervalMs)
-      return false;
+    if (this.sending || now.getTime() - this.lastSendAt < 1200) return false;
     this.sending = true;
     try {
       const settings = await this.getSettings();
+      const { intervalMs, groupIntervalMs } = this.delivery(settings);
+      if (now.getTime() - this.lastSendAt < intervalMs) return false;
       const record = await this.db.transaction(async (tx) => {
         const rows = await tx.query<
           {
@@ -1357,11 +1418,9 @@ export class TelegramReporting {
         const selected = rows.find(
           (row) =>
             timestamp - (this.chatLastSent.get(row.chat_id) ?? 0) >=
-              (row.chat_id.startsWith('-')
-                ? this.groupIntervalMs
-                : this.intervalMs) &&
+              (row.chat_id.startsWith('-') ? groupIntervalMs : intervalMs) &&
             (row.role !== 'LOG' ||
-              timestamp - this.lastGroupAt >= this.groupIntervalMs),
+              timestamp - this.lastGroupAt >= groupIntervalMs),
         );
         if (!selected) return null;
         await tx.query(

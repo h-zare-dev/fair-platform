@@ -145,6 +145,10 @@ if ask_yes 'Enable SHADOW accounting for a second webhook (no live billing or re
   shadow=ON
 fi
 compose+=(-f "$repo/docker/production/compose.directory.yml")
+if [[ -e "$settings/telegram.enabled" || -L "$settings/telegram.enabled" ]]; then
+  [[ -f "$settings/telegram.enabled" && ! -L "$settings/telegram.enabled" && ! -s "$settings/telegram.enabled" && $(stat -c '%u:%a' "$settings/telegram.enabled") == 0:600 ]] || die 'Invalid Telegram activation marker.'
+  compose+=(-f "$repo/docker/production/compose.telegram.yml")
+fi
 "${compose[@]}" config --quiet
 "${compose[@]}" up -d --no-deps --force-recreate --wait owner-api
 printf 'FAIR_DIRECTORY_ACTIVE_SHADOW_%s_NO_LIVE_BILLING\n' "$shadow"

@@ -137,8 +137,7 @@ no opening debt. Follow the [pilot checks](WEBHOOK-PILOT.md).
 is not disaster recovery.** Before any real ongoing data intake, the Owner must
 configure encrypted **off-host** copies on a recurring schedule, test an
 isolated restore, monitor failures and protect credentials; this PR cannot
-choose their storage destination or certify a restore drill. No unattended
-backup deletion or database restore is provided. Do not run `down -v`, wipe
+choose their storage destination or certify a restore drill. Retention and restore are Owner-controlled as described below. Do not run `down -v`, wipe
 volumes, reuse Staging secrets or import the old database automatically.
 
 Use the public installer with `update` for schema-stable application releases.
@@ -155,3 +154,41 @@ no-backup/privileged-password SSH and auto-deploy exceptions.
 Verify the active SHA, service health, unchanged PostgreSQL container and volume, and expected migration history. Compare the same closed dates, totals, reviews and delivery history. Check effective clocks, period switches, sync and preview before any manual send. Do not reinitialize an existing baseline. Historical imports require separate provenance and identity continuity checks. Never assume a fresh installation includes an archive.
 
 A successful update does not establish financial cutover readiness. Require parallel comparison, reconciliation, independent restore evidence and explicit Owner authorization before changing that boundary.
+
+## Maintenance commands
+
+Refresh the local installer from the reviewed active bundle after the update:
+`install -m 0700 "$(cat /etc/fair-production/active-bundle)/scripts/production/bootstrap.sh" /root/fair-platform-install.sh`.
+Use `backup` for a manual local dump, `restore` for a same-release recovery
+rehearsal and explicitly approved maintenance cutover, `cleanup` for a preview, and `cleanup --apply` to apply retention.
+A successful update attempts retention; failure is a warning, not rollback.
+Retain the active and two most recently archived installed releases and any
+referenced bundle/image. Retain seven ordinary dumps; migration, rescue and
+pre-metadata dumps are never pruned. History, secrets, volumes, networks,
+legacy checkout, PostgreSQL and GHCR are not pruned. Never delete registry
+images without an inventory of every installation and rollback dependency.
+
+New backups retain object ACL and ownership information, record the release,
+kind and SHA-256, and read every archive block before publication. This does
+not replace an off-host restore drill. Restore rehearses a locally generated,
+metadata-bearing, exact-active-release dump in a separate database on the
+existing PostgreSQL instance. The rehearsal DB is restricted to the
+administrator. A second exact confirmation stops application services,
+requires a rescue dump and atomically renames the databases without dropping
+the original. Applications remain stopped for Owner verification and
+upstream/Telegram reconciliation before resuming. Never treat a successful
+restore as proof that later deliveries or financial events were reconciled.
+Older dumps need a separate recovery procedure. No automatic database
+rollback is performed during an application update.
+
+### Registry cleanup (Owner inventory first)
+
+Run `python3 scripts/release/registry-cleanup.py protected-digests.json` in
+a trusted checkout with an authorized read-only `gh` session. Inventory
+must contain nonempty arrays of protected sha256 digests for owner-api,
+web, caddy, deploy and postgres, including every installation and rollback
+pin. This only prints candidates, never deletes registry data. Release tags,
+channels, untagged manifests and all PostgreSQL versions are excluded.
+Manifest-list child relationships and all external installations require
+independent verification before any manual registry deletion. Do not
+interpret a candidate as permission to delete it.

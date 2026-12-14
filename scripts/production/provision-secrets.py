@@ -17,7 +17,7 @@ def provision(settings: Path, node_uid: int = 1000, pg_uid: int = 70) -> None:
     if settings.exists() and any((settings / name).exists() for name in expected):
         raise ValueError("PRODUCTION_CREDENTIALS_ALREADY_EXIST")
     if destination.exists() and any(destination.iterdir()):
-        raise ValueError("PRODUCTION_SECRET_DIRECTORY_NOT_EMPTY")
+        raise ValueError("PRODUCTION_CREDENTIALS_ALREADY_EXIST: secret directory not empty")
     settings.mkdir(mode=0o700, parents=True, exist_ok=True)
     destination.mkdir(mode=0o700, exist_ok=True)
     os.chmod(settings, 0o700)
@@ -44,11 +44,6 @@ def provision(settings: Path, node_uid: int = 1000, pg_uid: int = 70) -> None:
         if name == "backup_pgpass":
             if path.stat().st_uid != pg_uid:
                 os.chown(path, pg_uid, -1)
-    for name, value in (("runtime_role_password", runtime), ("backup_role_password", backup)):
-        path = settings / name
-        with path.open("x", encoding="utf-8") as output:
-            output.write(value)
-        os.chmod(path, 0o600)
 
 
 if __name__ == "__main__":

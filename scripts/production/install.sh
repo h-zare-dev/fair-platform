@@ -78,9 +78,13 @@ done
 python3 - "$settings" <<'PY' | "${compose[@]}" exec -T postgres psql -X -q -v ON_ERROR_STOP=1 -U fair_migrator -d fair_platform >/dev/null
 import re,sys
 from pathlib import Path
-for role, name in [('fair_owner_runtime','runtime_role_password'), ('fair_backup','backup_role_password')]:
-    password = (Path(sys.argv[1])/name).read_text()
-    assert re.fullmatch('[0-9a-f]{64}', password)
+from urllib.parse import urlsplit
+root = Path(sys.argv[1]) / 'secrets'
+runtime = urlsplit((root / 'runtime_database_url').read_text()).password
+backup = (root / 'backup_pgpass').read_text().strip().split(':', 4)[4]
+for role, password in [('fair_owner_runtime', runtime), ('fair_backup', backup)]:
+    if not password or not re.fullmatch('[0-9a-f]{64}', password):
+        raise SystemExit('Invalid generated credential')
     print(f"ALTER ROLE {role} PASSWORD '{password}';")
 PY
 "${compose[@]}" up -d --wait owner-api web caddy

@@ -72,6 +72,7 @@ jobs:
       - name: Production deployment fail-closed regression tests
         run: |
           python3 -m unittest discover -s tests/release -p test_production_setup.py
+          python3 -m unittest discover -s tests/release -p test_production_retention.py
           python3 -m unittest discover -s tests/release -p test_telegram_release_guards.py
 
       - name: Build

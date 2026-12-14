@@ -31,8 +31,7 @@ shadow=$(docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' fai
 case "$shadow" in
   true)
     [[ -f "$settings/directory.env" ]] || die 'Active SHADOW directory settings missing.'
-    read -r -p 'Preserve enabled SHADOW accounting during this update? [y/N]: ' approval
-    [[ "$approval" == [yY] || "$approval" == [yY][eE][sS] ]] || die 'Operator declined.'
+    printf 'Preserving enabled SHADOW accounting.\n'
     ;;
   false) ;;
   *) die 'Cannot determine the running SHADOW mode.' ;;
@@ -116,8 +115,8 @@ if [[ -f "$telegram" || -f "$marker" ]]; then
     secret="$settings/secrets/$name"
     [[ -f "$secret" && ! -L "$secret" && $(stat -c '%u:%g:%a' "$secret") == 1000:1000:600 ]] || die 'Unsafe or unreadable Telegram secret.'
   done
-  read -r -p 'Mount Telegram credentials and preserve current delivery settings? [y/N]: ' telegram_approval
-  [[ "$telegram_approval" == [yY] || "$telegram_approval" == [yY][eE][sS] ]] || die 'Telegram credentials not approved.'
+  [[ "$mounted" == yes ]] || die 'Telegram configuration exists but is not mounted; reconcile explicitly before upgrade.'
+  printf 'Preserving mounted Telegram credentials and delivery settings.\n'
   new_compose+=(-f "$candidate/docker/production/compose.telegram.yml")
   if [[ -f "$previous/docker/production/compose.telegram.yml" ]]; then
     [[ ! -f "$telegram" ]] || old_compose+=(--env-file "$telegram")
@@ -127,12 +126,15 @@ fi
 "${new_compose[@]}" config --quiet || die 'Candidate Compose invalid.'
 
 printf 'Creating a local database dump before updating containers...\n'
-bash "$previous/scripts/production/backup.sh" || die 'Database backup failed: current services were not changed.'
+migration=$(python3 "$candidate/scripts/production/bundle-check.py" "$candidate" "$previous" "$old_sha" --migration) || die 'Bundle verification failed.'
+backup_kind=ordinary
+[[ "$migration" == none ]] || backup_kind=migration
+# Use candidate backup code with the OLD Compose/pins.
+FAIR_BACKUP_KIND="$backup_kind" FAIR_BACKUP_BUNDLE="$previous" bash "$candidate/scripts/production/backup.sh" || die 'Database backup failed: current services were not changed.'
 printf 'Local dump is NOT an off-host disaster-recovery backup.\n'
 read -r -p 'I have reviewed the backup/recovery risk and approve the app-only update [y/N]: ' backup_approval
 [[ "$backup_approval" == [yY] || "$backup_approval" == [yY][eE][sS] ]] || die 'Backup approval declined.'
 
-migration=$(python3 "$candidate/scripts/production/bundle-check.py" "$candidate" "$previous" "$old_sha" --migration) || die 'Bundle verification failed.'
 if [[ "$migration" == panel-settings ]]; then
   read -r -p 'Create panel preferences and import missing Telegram settings without replacing saved schedules? [y/N]: ' schema_approval
   [[ "$schema_approval" == [yY] || "$schema_approval" == [yY][eE][sS] ]] || die 'Panel settings import declined.'
@@ -195,5 +197,7 @@ if [[ "$migration" == panel-settings ]]; then
   python3 "$candidate/scripts/production/panel-import.py" --retire || printf 'Legacy config archive incomplete. Keep original files for recovery.\n' >&2
 fi
 python3 "$candidate/scripts/production/release-history.py" || printf "Release history organization incomplete. Active release preserved.\n" >&2
+# Setup lock is already held; retention failures never roll back an activated release.
+python3 "$candidate/scripts/production/retention.py" --apply --upgrade-lock-held || printf 'RETENTION_SKIPPED: review manually.\n' >&2
 printf 'PRODUCTION_UPDATE_COMPLETE %s https://%s\n' "$new_sha" "$host"
 printf 'SHADOW=%s; no live billing; database volume and Owner credentials preserved.\n' "$shadow"

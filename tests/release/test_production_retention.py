@@ -36,6 +36,26 @@ class RetentionTests(unittest.TestCase):
             (root / "fair-20261201T000000Z.dump").symlink_to(target)
             self.assertEqual(retention.backup_candidates(root), [])
 
+    def test_dangling_deploy_requires_exact_identity_and_no_references(self):
+        def image(i, role="deployment", revision="a"*40, tags=None, digests=None):
+            return {"Id": "sha256:"+str(i)*64, "RepoTags": tags, "RepoDigests": digests,
+                    "Config": {"Labels": {"org.opencontainers.image.source":
+                        "https://github.com/h-zare-dev/fair-platform",
+                        "org.opencontainers.image.revision": revision,
+                        "io.fair-platform.image-role": role}}}
+        images = [image(1), image(2), image(3, revision="b"*40),
+                  image(4, tags=["other:tag"]), image(5, role="api"),
+                  image(6, role=None, digests=[retention.PREFIX+"deploy@sha256:"+"6"*64]),
+                  image(7, role=None)]
+        images[5]["Config"]["Labels"].pop("io.fair-platform.image-role")
+        images[6]["Config"]["Labels"].pop("io.fair-platform.image-role")
+        self.assertEqual(retention.dangling_deploy_candidates(images, {"sha256:"+"2"*64}, "b"*40),
+                         ["sha256:"+"1"*64, "sha256:"+"6"*64])
+
+    def test_bootstrap_disables_python_cache_before_all_modes(self):
+        script = (ROOT / "scripts/production/bootstrap.sh").read_text()
+        self.assertLess(script.index("export PYTHONDONTWRITEBYTECODE=1"), script.index("mode=${1:-auto}"))
+
     def test_cleanup_confirmation_is_exact_and_empty_plan_never_prompts(self):
         def no_prompt(_):
             self.fail("Empty cleanup must not prompt")

@@ -43,7 +43,7 @@ review missing and overridden IDs, then verify the exact destination before send
    database schedule keys win, including enabled periods and custom times. The import is
    retry-safe. It does not requeue reports, change automatic activation or recalculate days.
    After healthy activation the old files move to `history/*.env.pre-panel` and previous
-   release manifests to `history/releases/` under /etc/fair-production. No images are pruned.
+   release manifests to `history/releases/` under /etc/fair-production. Current local retention preserves the active and two previous installed bundles and their pins.
    Verify the group, clocks, intervals, report periods and activation state in the panel.
    For manual recovery of the prior bundle, restore the matching release manifest and original
    root-only configuration files from history before starting the old application.
@@ -128,3 +128,5 @@ switch. Disabling an individual period cancels only outstanding automatic
 deliveries for that period. Manual sends remain available. Automatic sends
 require a finalized accounting day or a complete week/month within the
 activation window. Keep `FAIR_SHADOW_ENABLED=true` to collect and close days.
+
+For subsequent credential rotation use menu option 6 as described in the [production maintenance guide](PRODUCTION-SHADOW-INSTALL.md#pasarguard-settings-menu-6). It preserves the mounted Telegram overlay and does not change saved delivery switches or destinations. Verify read-only sync before revoking the old key.

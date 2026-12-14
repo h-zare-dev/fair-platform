@@ -2,6 +2,7 @@
 # Owner-operated installation, update and maintenance entry point.
 set -euo pipefail
 umask 077
+export PYTHONDONTWRITEBYTECODE=1
 
 die() { printf 'FAIR_BOOTSTRAP_ERROR: %s\n' "$*" >&2; exit 1; }
 [[ $(id -u) -eq 0 ]] || die 'Run as root (sudo).'
@@ -53,6 +54,7 @@ docker info >/dev/null 2>&1 || die 'Docker daemon unavailable.'
 if [[ "$installed" == true ]]; then
   exec 7>/etc/fair-production/bootstrap.lock
   flock -n 7 || die 'Another installer invocation is running.'
+  [[ ! -e /etc/fair-production/.directory-change && ! -L /etc/fair-production/.directory-change ]] || die 'Unresolved PasarGuard settings transaction; reconcile before maintenance.'
 fi
 
 registry=ghcr.io/h-zare-dev/fair-platform-deploy
@@ -107,7 +109,6 @@ if [[ "$mode" == install || "$mode" == update ]]; then
   else
     mv -T -- "$stage" "$candidate"
   fi
-  export PYTHONDONTWRITEBYTECODE=1
   if [[ "$mode" == install ]]; then
     # Persist the location even if optional directory setup is interrupted.
     printf '%s\n' "$candidate" > "$settings/active-bundle"
@@ -140,6 +141,6 @@ elif [[ "$mode" == host ]]; then
   read -r -p 'New panel hostname, IPv4 or localhost: ' new_host
   bash "$active/scripts/production/change-host.sh" "$new_host"
 else
-  [[ -f "$active/scripts/production/setup.sh" ]] || die 'Active deployment setup missing.'
-  FAIR_PRODUCTION_REPO="$active" bash "$active/scripts/production/setup.sh"
+  [[ -f "$active/scripts/production/change-directory.py" ]] || die 'Update first.'
+  python3 "$active/scripts/production/change-directory.py"
 fi

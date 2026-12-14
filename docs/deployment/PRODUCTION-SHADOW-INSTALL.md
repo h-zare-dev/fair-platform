@@ -166,6 +166,13 @@ Menu option 4 previews the exact locked cleanup plan and requires typing
 standalone `cleanup` command remains a read-only preview. Explicit
 `cleanup --apply` retains its existing behavior.
 A successful update attempts retention; failure is a warning, not rollback.
+Local retention also removes unused untagged deployment images with an exact
+Fair Platform source/revision and explicit deployment-role label (or a legacy
+deployment repository digest). It excludes the active revision, tagged
+images, runtime pins and every running or stopped container reference. No
+global prune or forced removal is used. Unidentifiable old images stay for
+Owner review. The installer disables Python bytecode writes for all modes;
+existing cache files are harmless and can be removed separately.
 Retain the active and two most recently archived installed releases and any
 referenced bundle/image. Retain seven ordinary dumps; migration, rescue and
 pre-metadata dumps are never pruned automatically. Their migration origin
@@ -195,14 +202,53 @@ restore as proof that later deliveries or financial events were reconciled.
 Older dumps need a separate recovery procedure. No automatic database
 rollback is performed during an application update.
 
+### PasarGuard settings (menu 6)
+
+On an existing configured installation, `directory` opens maintenance rather
+than initial setup. It displays the upstream URL and mounted SHADOW/Telegram
+state without showing secrets. The default Enter exits in read-only mode,
+without resolving Compose, reading key contents, rewriting ENV or restarting
+services. Type `ROTATE` when SHADOW/Telegram is active (or `EDIT` when both
+are inactive) to enter maintenance explicitly. The URL is locked while
+SHADOW or Telegram is active: a different upstream requires a separate identity/continuity
+review. When both are inactive the existing URL can be edited. The Owner
+may rotate the directory API key and, when Telegram is mounted, its separate
+PasarGuard admin key. Enter/no changes requires no restart. Changes require
+explicit `APPLY` approval and recreate only Owner API on the same immutable image
+and overlays; choose a quiet maintenance window, since webhooks and delivery
+may be briefly interrupted. No financial or delivery switch is changed.
+Confirm key permissions and upstream identity before rotating. Health does
+not prove the new upstream key works; verify read-only directory/sync
+afterward before retiring the old key. On failure original files are restored
+and the old API restarted. An interrupted or failed rollback leaves a
+root-only `.directory-change` journal with original settings; stop maintenance
+and reconcile privately before removing it. Never print its contents.
+Initial opt-in on an installation without directory settings requires typing
+`SETUP` before entering guided setup. Legacy Telegram ENV needs separate reconciliation.
+
 ### Registry cleanup (Owner inventory first)
 
-Run `python3 scripts/release/registry-cleanup.py protected-digests.json` in
-a trusted checkout with an authorized read-only `gh` session. Inventory
-must contain nonempty arrays of protected sha256 digests for owner-api,
-web, caddy, deploy and postgres, including every installation and rollback
-pin. This only prints candidates, never deletes registry data. Release tags,
-channels, untagged manifests and all PostgreSQL versions are excluded.
-Manifest-list child relationships and all external installations require
-independent verification before any manual registry deletion. Do not
-interpret a candidate as permission to delete it.
+Run in a trusted checkout with authorized `gh` and authenticated Docker
+Buildx registry reads. Inventory must contain nonempty arrays of protected
+sha256 digests for owner-api, web, caddy, deploy and postgres, covering all
+hosts, staging, active/rollback pins, installers and any retained historical
+release dependencies. Do not copy secret-bearing ENV files into the inventory.
+
+```bash
+python3 scripts/release/registry-cleanup.py protected-digests.json > candidates.json
+# Review candidates.json and save only the expressly approved subset as approved.json.
+python3 scripts/release/registry-cleanup.py protected-digests.json --apply-plan approved.json
+```
+
+Preview is read-only. Keep all five keys in approved.json, using empty arrays
+for excluded packages. Release tags, channels, untagged manifests, referenced
+manifest children/subjects and every PostgreSQL version are excluded.
+Unreadable or unknown manifest structures block the plan. Apply requires an
+interactive Owner, registry package deletion permission, a complete inventory,
+and an exclusive maintenance window with publishing and deployments paused.
+Type `DELETE GHCR VERSIONS` only after review. The script rechecks the exact
+version ID, digest, tags and manifest dependencies before each deletion.
+There is no atomic registry-wide transaction; stop and reconcile any partial
+failure. No CI or server update automatically deletes GHCR versions.
+Do not apply if any external installation, OCI reference or rollback
+dependency is uncertain. No live registry deletion is needed to test this code.

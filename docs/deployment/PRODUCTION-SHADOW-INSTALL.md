@@ -160,7 +160,7 @@ A successful update does not establish financial cutover readiness. Require para
 Refresh the local installer from the reviewed active bundle after the update:
 `install -m 0700 "$(cat /etc/fair-production/active-bundle)/scripts/production/bootstrap.sh" /root/fair-platform-install.sh`.
 Use `backup` for a manual local dump, `restore` for a same-release recovery
-rehearsal, `cleanup` for a preview, and `cleanup --apply` to apply retention.
+rehearsal and explicitly approved maintenance cutover, `cleanup` for a preview, and `cleanup --apply` to apply retention.
 A successful update attempts retention; failure is a warning, not rollback.
 Retain the active and two most recently archived installed releases and any
 referenced bundle/image. Retain seven ordinary dumps; migration, rescue and
@@ -172,9 +172,23 @@ New backups retain object ACL and ownership information, record the release,
 kind and SHA-256, and read every archive block before publication. This does
 not replace an off-host restore drill. Restore rehearses a locally generated,
 metadata-bearing, exact-active-release dump in a separate database on the
-existing PostgreSQL instance; the live database is never overwritten by this
-command. The rehearsal DB is restricted to the administrator and retained
-for manual verification. A separate reviewed cutover and upstream/Telegram
-reconciliation plan is required before switching the production database.
+existing PostgreSQL instance. The rehearsal DB is restricted to the
+administrator. A second exact confirmation stops application services,
+requires a rescue dump and atomically renames the databases without dropping
+the original. Applications remain stopped for Owner verification and
+upstream/Telegram reconciliation before resuming. Never treat a successful
+restore as proof that later deliveries or financial events were reconciled.
 Older dumps need a separate recovery procedure. No automatic database
 rollback is performed during an application update.
+
+### Registry cleanup (Owner inventory first)
+
+Run `python3 scripts/release/registry-cleanup.py protected-digests.json` in
+a trusted checkout with an authorized read-only `gh` session. Inventory
+must contain nonempty arrays of protected sha256 digests for owner-api,
+web, caddy, deploy and postgres, including every installation and rollback
+pin. This only prints candidates, never deletes registry data. Release tags,
+channels, untagged manifests and all PostgreSQL versions are excluded.
+Manifest-list child relationships and all external installations require
+independent verification before any manual registry deletion. Do not
+interpret a candidate as permission to delete it.

@@ -81,8 +81,9 @@ def plan(settings, releases, backups):
             raise ValueError("Release history mismatch")
         if entry["RELEASE_SHA"] != sha:
             archived.append((path.stat().st_mtime_ns, entry))
-    archived.sort(key=lambda item: item[0], reverse=True)
-    manifests = [active] + [entry for _, entry in archived[:2]]
+    archived.sort(key=lambda item: (item[0], item[1]["RELEASE_SHA"]), reverse=True)
+    # Old archived manifests may remain after manual cleanup. Keep the two newest installed bundles.
+    manifests = [active] + [entry for _, entry in archived if (releases / entry["RELEASE_SHA"]).is_dir()][:2]
     keep = {entry["RELEASE_SHA"] for entry in manifests}
     ids = docker("ps", "-aq").splitlines()
     containers = json.loads(docker("inspect", *ids)) if ids else []
@@ -116,6 +117,12 @@ def plan(settings, releases, backups):
         if (repo in {PREFIX + app for app in APPS} and SHA.fullmatch(tag)
                 and tag not in keep and image_id not in protected):
             tags.append(repo + ":" + tag)
+    # Legacy path remains while any container references it (including PostgreSQL labels).
+    legacy = releases.parent / "fair-platform"
+    if legacy.exists() and str(legacy) not in references:
+        directory(legacy)
+        # Never delete arbitrary legacy files automatically; report for Owner inspection.
+        print("LEGACY_UNREFERENCED_REVIEW", legacy)
     return dirs, tags, backup_candidates(backups)
 
 

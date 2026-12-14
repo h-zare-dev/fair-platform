@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Owner-operated restore rehearsal, no production database replacement.
+# Owner-operated restore; trial first, explicit maintenance cutover only.
 set -euo pipefail
 umask 077
 die() { echo "RESTORE_REFUSED: $*" >&2; exit 1; }
@@ -38,4 +38,22 @@ sql -c "CREATE DATABASE $stage OWNER fair_migrator TEMPLATE template0"
 sql -c "REVOKE ALL ON DATABASE $stage FROM PUBLIC, fair_owner_runtime, fair_backup"
 docker exec -i "$pgid" pg_restore --exit-on-error --single-transaction -U fair_migrator -d "$stage" < "$file" || die 'Trial restore failed; inspect restricted recovery database.'
 echo "RESTORE_REHEARSAL_COMPLETE: $stage"
-echo 'Production database unchanged. Cutover requires separate Owner-reviewed reconciliation.'
+echo 'Production database unchanged. A cutover loses changes after the selected dump.'
+echo 'Before cutover: stop upstream webhook delivery, verify independent recovery, reconcile all later financial and Telegram events.'
+read -r -p "Type RESTORE $filename to switch databases (or Enter to leave production unchanged): " confirm
+[[ "$confirm" == "RESTORE $filename" ]] || exit 0
+# No automatic resume: restored Telegram/outbox and webhook state may be stale.
+for name in caddy web owner-api; do
+  docker stop "fair-production-$name-1" >/dev/null
+done
+# Hold setup lock, release backup lock for the mandatory rescue dump.
+flock -u 9
+FAIR_BACKUP_KIND=rescue bash "$repo/scripts/production/backup.sh" || die 'Rescue backup failed; live DB unchanged, app remains stopped.'
+flock -n 9 || die 'Backup lock busy; live DB unchanged, app remains stopped.'
+rescue="fair_rescue_$(date -u +%Y%m%d%H%M%S)"
+# The database-level ACL is deliberately restored to the known production roles.
+# Object ACLs/owners were restored from the archive itself.
+sql -c "BEGIN; REVOKE ALL ON DATABASE $stage FROM PUBLIC; GRANT CONNECT ON DATABASE $stage TO fair_owner_runtime, fair_backup; ALTER DATABASE fair_platform RENAME TO $rescue; ALTER DATABASE $stage RENAME TO fair_platform; COMMIT;" || die 'Database switch failed; app remains stopped. Reconcile manually.'
+echo "RESTORE_SWITCH_COMPLETE: original database retained as $rescue"
+echo 'Application remains stopped. Verify permissions, totals, event and Telegram reconciliation before manually starting it.'
+

@@ -36,10 +36,12 @@ class RetentionTests(unittest.TestCase):
             (root / "fair-20261201T000000Z.dump").symlink_to(target)
             self.assertEqual(retention.backup_candidates(root), [])
 
-    def test_restore_does_not_replace_database(self):
+    def test_restore_requires_rescue_before_switch_and_never_drops_database(self):
         script = (ROOT / "scripts/production/restore.sh").read_text()
         self.assertIn("--single-transaction", script)
         self.assertIn("REVOKE ALL ON DATABASE", script)
         self.assertNotIn("DROP DATABASE", script)
-        self.assertNotIn("ALTER DATABASE", script)
+        self.assertLess(script.index("FAIR_BACKUP_KIND=rescue"), script.index("ALTER DATABASE fair_platform RENAME"))
+        self.assertIn("RESTORE $filename", script)
+        self.assertNotIn("docker start", script)
         self.assertNotIn("docker volume rm", script)

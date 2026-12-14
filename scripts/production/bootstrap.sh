@@ -116,6 +116,7 @@ if [[ "$mode" == install || "$mode" == update ]]; then
     bash "$candidate/scripts/production/upgrade.sh" "$candidate" "$active"
   fi
   printf '%s\n' "$channel" > "$settings/channel"
+  printf 'Installer refresh: install -m 0700 %s/scripts/production/bootstrap.sh /root/fair-platform-install.sh\n' "$candidate"
 elif [[ "$mode" == backup ]]; then
   exec 8>/etc/fair-production/setup.lock
   flock -n 8 || die 'Another production operation is running.'

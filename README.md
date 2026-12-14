@@ -4,6 +4,8 @@ Fair Platform turns PasarGuard account activity into daily statements for the ad
 
 **Accounting runs in SHADOW.** A statement can go to a real Telegram chat without posting a live debt. Delivery and financial cutover are separate decisions.
 
+See [تنظیمات پنل و متغیرهای محیطی](docs/ENV-INVENTORY-FA.md) for the production configuration inventory and [Telegram setup](docs/deployment/FP-TELEGRAM-OWNER-SETUP.md) for activation and migration.
+
 ## From account activity to a statement
 
 1. **Receive.** An authenticated webhook stores a batch once. Normalization separates usable events from receipt issues and keeps the operator distinct from the billing administrator.

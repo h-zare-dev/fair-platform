@@ -608,7 +608,27 @@ test('saved archive selection cannot change live reports, dashboard or settings'
   await expect(
     page.getByRole('combobox', { name: 'تقویم', exact: true }),
   ).toHaveCount(0);
-  await page.goto('/settings/general');
+  for (const section of [
+    'packages',
+    'groups',
+    'webhook',
+    'initialization',
+    'security',
+    'telegram',
+    'general',
+  ]) {
+    await page.goto('/settings/' + section);
+    const header = page.locator('.prefs-header');
+    await expect(header.getByRole('heading', { level: 1 })).toBeVisible();
+    await expect(header.getByText(/تقویم فیلترها/)).toBeVisible();
+    await expect(header.locator('.prefs-guide')).not.toHaveAttribute(
+      'open',
+      '',
+    );
+    await header.getByText('راهنمای این بخش').click();
+    await expect(header.locator('.prefs-guide p').first()).toBeVisible();
+    await expect(page.locator('main h1')).toHaveCount(1);
+  }
   await page.getByLabel('تقویم انتخاب تاریخ فیلترها').selectOption('gregorian');
   const reloaded = page.waitForEvent('load');
   const saved = page.waitForResponse('**/owner/settings/general');
@@ -792,6 +812,14 @@ test('Owner composes and confirms a custom announcement with automation OFF', as
     return route.fulfill({ json: { queued: 1, missing: 0 } });
   });
   await page.goto('/settings/telegram');
+  const clocks = page.locator('.prefs-times input');
+  await expect(clocks).toHaveCount(3);
+  if ((page.viewportSize()?.width ?? 0) >= 1024) {
+    const tops = await clocks.evaluateAll((inputs) =>
+      inputs.map((input) => input.getBoundingClientRect().top),
+    );
+    expect(Math.max(...tops) - Math.min(...tops)).toBeLessThan(2);
+  }
   await page.getByLabel('ارسال ماهانه', { exact: true }).uncheck();
   await page.getByLabel('ساعت ارسال گزارش').fill('00:20');
   const save = page.waitForRequest('**/telegram/settings');

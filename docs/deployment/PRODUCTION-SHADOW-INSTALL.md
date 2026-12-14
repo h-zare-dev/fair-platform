@@ -51,9 +51,11 @@ pins and attempts application rollback if the new containers fail health checks.
 Owner credentials, optional directory config and all database contents persist;
 no Owner re-bootstrap or Shadow activation is performed.
 
-The updater refuses PostgreSQL changes and unknown protected schema, connection or grant changes. [Bundle verification](../../scripts/production/bundle-check.py) and [upgrade](../../scripts/production/upgrade.sh) allow specific predecessor transitions for GiB review, Telegram reports, messages or schedule. Each needs its own confirmation after the local dump. An application rollback cannot reverse a migration.
+The updater refuses PostgreSQL changes and unknown protected schema, connection or grant changes. [Bundle verification](../../scripts/production/bundle-check.py) and [upgrade](../../scripts/production/upgrade.sh) allow specific predecessor transitions for GiB review, Telegram reports, messages, schedule, issue resolution and panel settings. Each needs its own confirmation after the local dump. An application rollback cannot reverse a migration.
 
-The active bundle pointer is `/etc/fair-production/active-bundle`. Versioned files live under `/opt/fair-production-releases`. Legacy installations may still use `/opt/fair-platform`. Keep active and rollback files intact. Do not edit signed-off Compose files or delete an old checkout based on age. The updater preserves the validated legacy close time in `shadow-schedule.env`. Saved panel clocks take precedence. The [Telegram overlay](FP-TELEGRAM-OWNER-SETUP.md) has separate settings and credentials.
+The active bundle pointer is `/etc/fair-production/active-bundle`. Versioned files live under `/opt/fair-production-releases`. Legacy installations may still use `/opt/fair-platform`. Keep active and rollback files intact. Do not edit signed-off Compose files or delete an old checkout based on age. The [panel migration](FP-TELEGRAM-OWNER-SETUP.md) imports missing settings once from the previous release. Existing database clocks win. Keep legacy files intact until activation. On migrated hosts use Settings → Telegram to edit schedules, the management group and pacing. The empty root-only `telegram.enabled` marker selects credential mounts independently of the automatic send switch.
+
+After activation, check the deployed revision, active bundle, SHADOW state, general settings, Telegram destination, periods, clocks, copy flag and pacing. Compare closed-day totals and delivery history with the pre-update snapshot. Earlier private manifests matching their revision move to `history/releases/` under the configuration directory. Conflicts and unverified files can remain in place. Inspect any archive warnings. Never prune images or remove configuration files as part of this check.
 
 An initial update of the old `292cc3d3...` release can set `site.env` via a
 single hostname/IP prompt. Subsequent updates reuse it without asking again.
@@ -124,10 +126,10 @@ accepts the default (off). Answering yes enables shadow calculations using the
 same directory URL and private API key. An update asks for confirmation to
 preserve an active pilot, including during application rollback.
 
-In Settings → Initialization, copy the URL and secret into a second PasarGuard
+In Settings → Webhook, copy the URL and secret into a second PasarGuard
 webhook entry alongside the legacy destination. Start the opening account
-import on the same page. Verify the completed import and the arrival of new
-events in the dashboard before comparing statements. Existing accounts incur
+import under Settings → Initialization on a fresh setup. Verify the completed import and the arrival of new
+events in Event History before comparing statements. Existing accounts incur
 no opening debt. Follow the [pilot checks](WEBHOOK-PILOT.md).
 
 ## Backups, release updates and blockers

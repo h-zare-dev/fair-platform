@@ -8,7 +8,7 @@ Fair Platform gives a single Owner an auditable view of PasarGuard activity, pri
 
 | User question | Where to look |
 | --- | --- |
-| Did the webhook arrive and normalize? | Owner dashboard, event history, receipt errors and the [wire contract](integrations/PASARGUARD_WEBHOOK_WIRE_CONTRACT.md) |
+| Did the webhook arrive and normalize? | Event History, processing errors and the [wire contract](integrations/PASARGUARD_WEBHOOK_WIRE_CONTRACT.md) |
 | Which tariff applies? | Settings, local group history, atomic packages and [direct or group pricing](fp004-owner-pricing.md) |
 | What did a manager sell? | Confirmed GiB and integer Toman by day, week or month, with transaction detail |
 | Why is a day held? | Accounting ambiguities, late evidence and linked review decisions |
@@ -21,7 +21,8 @@ One primary PasarGuard source, official API and webhook only. Keep replay eviden
 
 ## Owner panel navigation
 
-- [Dashboard](../apps/web/components/dashboard.tsx) filters activity by time and action. History defaults to 25 events per page and supports 10, 25, 50 and 100. Batch counts, distinct events and repeated occurrences measure different things.
+- [Dashboard](../apps/web/components/overview.tsx) shows closed-period sales, volume, manager performance and unresolved counts. [Event History](../apps/web/components/dashboard.tsx) separates event filters from processing errors. Batch counts, distinct events and repeated occurrences measure different things.
+- [Settings](../apps/web/components/settings-header.tsx) uses a shared status, picker calendar, time zone and contextual guide. General controls branding and the picker. Packages and Groups control pricing. Webhook provides connection details. Initialization verifies the baseline. Security changes the Owner password.
 - [Accounting ambiguities](../apps/web/components/accounting-ambiguities.tsx) groups investigation around the original administrator and business date. Check account identity and related operations before selecting events. Review and delivery are separate actions.
 - [Reports](../apps/web/components/webhook-reports.tsx) show totals and transaction detail. Use the [delivery preview](../apps/web/components/telegram-report-delivery.tsx) to distinguish ready, incomplete and already sent statements.
 - [Telegram settings](../apps/web/components/telegram-settings.tsx) control sync, schedules, recipient overrides and messages. A successful connection test does not prove that the bot can post to every chat.

@@ -1,4 +1,7 @@
 const paths = {
+  refresh: 'M20 5v6h-6M20 11a8 8 0 1 0-1 6',
+  copy: 'M9 9h12v12H9zM15 5V3H3v12h2',
+  key: 'M14 4a5 5 0 1 1-1 8L4 21H2v-5l8-8a5 5 0 0 1 4-4Z',
   settings:
     'M3 7h5m4 0h9M3 17h10m4 0h4M8 7a2 2 0 1 0 4 0a2 2 0 1 0-4 0M13 17a2 2 0 1 0 4 0a2 2 0 1 0-4 0',
   exit: 'M10 3H4v18h6M9 12h12m-5-5 5 5-5 5',

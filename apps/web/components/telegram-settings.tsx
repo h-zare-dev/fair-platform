@@ -1,4 +1,5 @@
 'use client';
+import { Icon } from './icon';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useToast } from './feedback-toast';
 import { telegramDeliveryLabels } from '../lib/telegram-delivery-labels';
@@ -199,14 +200,20 @@ export function TelegramSettings() {
           ),
         )}
       </nav>
-      <p className="muted">
-        زمان‌ها به وقت تهران است. ارسال دستی حتی با زمان‌بندی خاموش امکان‌پذیر
-        است. پیام همگانی به تأیید جداگانه نیاز دارد.
+      <p className="muted prefs-note">
+        {
+          [
+            'فعال‌سازی و کپی مدیریتی بلافاصله ذخیره می‌شوند. برای تغییر دوره‌ها و ساعت‌ها، «ذخیرهٔ زمان‌بندی» را بزنید.',
+            'تست اتصال و همگام‌سازی پیامی نمی‌فرستند. ارسال همگانی یک پیام واقعی به مقصدهای یکتا است و تأیید جداگانه می‌خواهد.',
+            'شناسهٔ پاسارگارد از آخرین همگام‌سازی می‌آید. مقصد دستی اولویت دارد. پیش از ارسال، ستون مقصد نهایی را بررسی کنید.',
+            'شناسهٔ عددی گروه مدیریت را وارد کنید. فاصله‌ها حداقل زمان انتظار بین ارسال‌ها هستند و زمان تحویل را تضمین نمی‌کنند.',
+          ][tab]
+        }
       </p>
       {settings && (
         <>
           <div hidden={tab !== 0}>
-            <div className="filters">
+            <div className="filters prefs-switches">
               <label>
                 <input
                   type="checkbox"
@@ -252,12 +259,12 @@ export function TelegramSettings() {
                     )
                   }
                 />
-                کپی صورت‌حساب مدیران به گروه مدیریت
+                ارسال کپی صورت‌حساب مدیران به گروه مدیریت
               </label>
             </div>
             {schedule && (
               <form
-                className="filters"
+                className="filters prefs-schedule"
                 onSubmit={(event) => {
                   event.preventDefault();
                   if (
@@ -282,55 +289,75 @@ export function TelegramSettings() {
                   );
                 }}
               >
-                {(
-                  [
-                    ['day', 'روزانه'],
-                    ['week', 'هفتگی'],
-                    ['month', 'ماهانه'],
-                  ] as const
-                ).map(([period, label]) => (
-                  <label key={period}>
-                    <input
-                      type="checkbox"
-                      checked={schedule.periods[period]}
-                      disabled={busy}
-                      onChange={(event) =>
-                        setSchedule({
-                          ...schedule,
-                          periods: {
-                            ...schedule.periods,
-                            [period]: event.target.checked,
-                          },
-                        })
-                      }
-                    />
-                    ارسال {label}
-                  </label>
-                ))}
-                {(
-                  [
-                    ['closeTime', 'ساعت بستن حساب'],
-                    ['syncTime', 'ساعت همگام‌سازی مدیران'],
-                    ['sendTime', 'ساعت ارسال گزارش'],
-                  ] as const
-                ).map(([field, label]) => (
-                  <label key={field}>
-                    {label}
-                    <input
-                      type="time"
-                      required
-                      dir="ltr"
-                      value={schedule[field]}
-                      disabled={busy}
-                      onChange={(event) =>
-                        setSchedule({
-                          ...schedule,
-                          [field]: event.target.value,
-                        })
-                      }
-                    />
-                  </label>
-                ))}
+                <fieldset className="prefs-periods">
+                  <legend>دوره‌های ارسال خودکار</legend>{' '}
+                  {(
+                    [
+                      ['day', 'روزانه'],
+                      ['week', 'هفتگی'],
+                      ['month', 'ماهانه'],
+                    ] as const
+                  ).map(([period, label]) => (
+                    <label key={period}>
+                      <input
+                        type="checkbox"
+                        checked={schedule.periods[period]}
+                        disabled={busy}
+                        onChange={(event) =>
+                          setSchedule({
+                            ...schedule,
+                            periods: {
+                              ...schedule.periods,
+                              [period]: event.target.checked,
+                            },
+                          })
+                        }
+                      />
+                      ارسال {label}
+                    </label>
+                  ))}
+                </fieldset>
+                <fieldset className="prefs-times">
+                  <legend>ساعت‌ها به وقت تهران</legend>{' '}
+                  {(
+                    [
+                      [
+                        'syncTime',
+                        'ساعت همگام‌سازی مدیران',
+                        'دریافت شناسه‌های تلگرام از پاسارگارد',
+                      ],
+                      [
+                        'closeTime',
+                        'ساعت بستن حساب',
+                        'شروع بررسی و بستن حساب روز قبل',
+                      ],
+                      [
+                        'sendTime',
+                        'ساعت ارسال گزارش',
+                        'اولین زمان مجاز ارسال پس از تکمیل حسابداری',
+                      ],
+                    ] as const
+                  ).map(([field, label, hint]) => (
+                    <label key={field}>
+                      {label}
+                      <input
+                        aria-label={label}
+                        type="time"
+                        required
+                        dir="ltr"
+                        value={schedule[field]}
+                        disabled={busy}
+                        onChange={(event) =>
+                          setSchedule({
+                            ...schedule,
+                            [field]: event.target.value,
+                          })
+                        }
+                      />
+                      <small>{hint}</small>
+                    </label>
+                  ))}
+                </fieldset>
                 <button type="submit" disabled={busy}>
                   ذخیرهٔ زمان‌بندی
                 </button>
@@ -341,7 +368,7 @@ export function TelegramSettings() {
             {settings.delivery && (
               <form
                 key={JSON.stringify(settings.delivery)}
-                className="filters"
+                className="filters prefs-routing"
                 onSubmit={(event) => {
                   event.preventDefault();
                   const form = new FormData(event.currentTarget);
@@ -410,35 +437,78 @@ export function TelegramSettings() {
               </form>
             )}
             <p className="muted">
-              تغییر گروه روی پیام‌های در صف اثر ندارد. حداقل فاصله برای پیام‌ها
-              ۱۲۰۰ و برای گروه ۳۲۰۰ میلی‌ثانیه است.
+              تغییر گروه، مقصد پیام‌های در صف را عوض نمی‌کند. حداقل فاصلهٔ
+              پیام‌ها ۱٫۲ ثانیه و گروه‌ها ۳٫۲ ثانیه است.
+              {settings.delivery && (
+                <>
+                  {' '}
+                  فاصلهٔ ذخیره‌شده برای پیام‌ها{' '}
+                  {(settings.delivery.intervalMs / 1000).toLocaleString(
+                    'fa-IR',
+                  )}{' '}
+                  ثانیه و برای گروه‌ها{' '}
+                  {(settings.delivery.groupIntervalMs / 1000).toLocaleString(
+                    'fa-IR',
+                  )}{' '}
+                  ثانیه است.
+                </>
+              )}
             </p>
           </div>
           <div hidden={tab !== 1}>
-            <p>
-              ربات: {settings.botConfigured ? 'توکن تنظیم‌شده' : 'بدون توکن'} ·
-              وضعیت اتصال:{' '}
-              {settings.connection.state === 'CONNECTED'
-                ? `متصل (@${settings.connection.username ?? ''})`
-                : settings.connection.state === 'FAILED'
-                  ? 'ناموفق؛ تست اتصال را تکرار کنید'
-                  : 'هنوز تست نشده'}{' '}
-              · گروه مدیریت:{' '}
-              {settings.managementConfigured ? 'تنظیم‌شده' : 'تنظیم‌نشده'} ·
-              تعداد مدیر: {settings.recipients.toLocaleString('fa-IR')}
-            </p>
-            <p>
-              زمان همگام‌سازی: <b dir="ltr">{settings.syncTime}</b> · ارسال:{' '}
-              <b dir="ltr">{settings.sendTime}</b> · آخرین همگام‌سازی:{' '}
-              {settings.lastSync
-                ? new Date(settings.lastSync).toLocaleString('fa-IR')
-                : 'هرگز'}
-            </p>
+            <dl className="finance-facts prefs-stats">
+              <div>
+                <dt>توکن ربات</dt>
+                <dd>{settings.botConfigured ? 'تنظیم‌شده' : 'بدون توکن'}</dd>
+              </div>
+              <div>
+                <dt>وضعیت اتصال</dt>
+                <dd>
+                  {settings.connection.state === 'CONNECTED' ? (
+                    <>
+                      متصل <bdi>@{settings.connection.username}</bdi>
+                    </>
+                  ) : settings.connection.state === 'FAILED' ? (
+                    'ناموفق، تست را تکرار کنید'
+                  ) : (
+                    'هنوز تست نشده'
+                  )}
+                </dd>
+              </div>
+              <div>
+                <dt>گروه مدیریت</dt>
+                <dd>
+                  {settings.managementConfigured ? 'تنظیم‌شده' : 'تنظیم‌نشده'}
+                </dd>
+              </div>
+              <div>
+                <dt>تعداد مدیران</dt>
+                <dd>{settings.recipients.toLocaleString('fa-IR')}</dd>
+              </div>
+              <div>
+                <dt>همگام‌سازی روزانه</dt>
+                <dd dir="ltr">{settings.syncTime}</dd>
+              </div>
+              <div>
+                <dt>شروع ارسال</dt>
+                <dd dir="ltr">{settings.sendTime}</dd>
+              </div>
+              <div>
+                <dt>آخرین همگام‌سازی به وقت تهران</dt>
+                <dd>
+                  {settings.lastSync
+                    ? new Date(settings.lastSync).toLocaleString('fa-IR', {
+                        timeZone: 'Asia/Tehran',
+                      })
+                    : 'هرگز'}
+                </dd>
+              </div>
+            </dl>
             {!settings.enabled && (
               <p role="status" className="muted">
-                حالت آزمایشی: ارسال خودکار غیرفعال است. تست اتصال و همگام‌سازی
-                هیچ پیام تلگرامی به مدیران نمی‌فرستند. ارسال دستی و پیام همگانی
-                فقط پس از اقدام صریح شما انجام می‌شوند.
+                ارسال خودکار غیرفعال است. تست اتصال و همگام‌سازی هیچ پیام
+                تلگرامی به مدیران نمی‌فرستند. ارسال دستی و پیام همگانی فقط پس از
+                اقدام صریح شما انجام می‌شوند.
               </p>
             )}
             {Object.keys(settings.lastTestDelivery).length > 0 && (
@@ -477,7 +547,7 @@ export function TelegramSettings() {
                   )
                 }
               >
-                به‌روزرسانی وضعیت
+                <Icon name="refresh" /> به‌روزرسانی وضعیت
               </button>
               <button
                 disabled={busy || !settings.botConfigured}
@@ -490,7 +560,7 @@ export function TelegramSettings() {
                   )
                 }
               >
-                تست اتصال ربات
+                <Icon name="webhook" /> تست اتصال ربات
               </button>
               <button
                 disabled={busy || !settings.sourceConfigured}
@@ -502,7 +572,7 @@ export function TelegramSettings() {
                   )
                 }
               >
-                همگام‌سازی دستی
+                <Icon name="groups" /> همگام‌سازی دستی
               </button>
               <button
                 disabled={busy || !settings.botConfigured || !recipients.length}
@@ -511,7 +581,7 @@ export function TelegramSettings() {
                   setPreview(null);
                 }}
               >
-                ارسال پیام به همه مدیران
+                <Icon name="telegram" /> ارسال پیام به همه مدیران
               </button>
             </div>
             {composer && (
@@ -623,10 +693,6 @@ export function TelegramSettings() {
       )}
       <div hidden={tab !== 2}>
         <h3>مقصد تلگرام مدیران</h3>
-        <p className="muted">
-          مقصد دستی بر آیدی پاسارگارد اولویت دارد؛ مقصد نهایی پیش از ارسال قابل
-          بررسی است.
-        </p>
         <div className="table-scroll">
           <table>
             <thead>

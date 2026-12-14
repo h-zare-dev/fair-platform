@@ -110,7 +110,7 @@ original encrypted backup and decryption key out of the workflow entirely.
 
 ## Schedule settings in the Owner panel
 
-For the schedule migration only, the Telegram messages migration must already be applied. The reviewed updater preserves the existing PostgreSQL container and
+Historical prerequisite for the earlier schedule migration only. The Telegram messages migration must already be applied. The reviewed updater preserves the existing PostgreSQL container and
 volume, takes its existing pre-upgrade dump, and prompts separately for the
 additive Telegram schedule migration. The migration adds only the
 `fair_telegram_settings.schedule` column and its runtime write permission.
@@ -118,9 +118,19 @@ Keep the verified off-host backup before updating.
 
 In Telegram settings, choose the daily, weekly and monthly periods, enter the
 Tehran nightly close, sync and send times, then save the schedule. The running
-services pick up the settings on their next scheduler tick. Existing ENV times
-are the defaults until the Owner saves overrides. Bot credentials, upstream
-configuration, management destination and rate limits remain host settings.
+services pick up the settings on their next scheduler tick. The two checkboxes for
+automatic delivery and management copies save immediately. Period switches and
+times need Save schedule. Closing affects nightly accounting even when automatic
+delivery is off. Send time is the earliest eligible start, not a delivery guarantee.
+
+Use the management and pacing tab for the negative group chat ID and both
+intervals. Each accepts up to 300000 ms. Save this form separately. A concurrent
+group change requires reloading the current destination before retrying.
+A group can receive statements for managers without destinations even with
+copies disabled. The recipients tab shows per-manager overrides. Test connection
+and sync in the status tab without sending a report. See the [configuration
+inventory](../ENV-INVENTORY-FA.md) for the separation between database settings
+and mounted secrets.
 
 For a staged handover where the old bot still sends the monthly statement,
 save daily and weekly on and monthly off before enabling the master automatic

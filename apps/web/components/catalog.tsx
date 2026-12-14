@@ -415,37 +415,13 @@ export function CatalogManagement({
       className="settings-catalog"
       aria-label="تنظیمات پکیج‌ها و گروه‌ها"
     >
-      <div className="stage" data-staging-billing-mode="no-live-billing">
-        محیط آزمایشی · بدون صدور صورت‌حساب یا دریافت وجه
-      </div>
-      <div className="settings-heading">
-        <div>
-          <p className="eyebrow">پنل مدیریت / تنظیمات</p>
-          <h1>تنظیمات</h1>
-          <p className="muted">
-            پکیج‌ها و گروه‌های مدیران را جداگانه مدیریت کنید.
-          </p>
-        </div>
-        <span className="settings-zone">
-          تقویم شمسی · {config?.timeZone ?? 'Asia/Tehran'}
-        </span>
-      </div>
-
       <ToastFeedback text={error} tone="error" />
       <div className="catalog-section-heading">
-        <div>
-          <p className="eyebrow">
-            {section === 'packages' ? 'مدیریت پکیج' : 'مدیریت گروه'}
-          </p>
-          <h2>
-            {section === 'packages' ? 'پکیج‌های قیمت‌گذاری' : 'گروه‌های مدیران'}
-          </h2>
-          <p className="muted">
-            {section === 'packages'
-              ? 'قیمت و مشخصات پکیج پس از اولین اختصاص ثابت می‌ماند؛ برای قیمت جدید، کپی بگیرید.'
-              : 'برای هر گروه مدیر اضافه کنید و پکیج‌های آن را با تاریخ اعتبار مشخص کنید.'}
-          </p>
-        </div>
+        <p className="muted">
+          {section === 'packages'
+            ? 'برای تغییر قیمت پکیج اختصاص‌یافته، از آن کپی بگیرید.'
+            : 'قیمت اختصاصی هر مدیر بر قیمت گروه اولویت دارد.'}
+        </p>
         <button
           disabled={loading}
           onClick={() =>
@@ -655,7 +631,6 @@ export function CatalogManagement({
           >
             <header className="catalog-dialog-head">
               <div>
-                <p className="eyebrow">تنظیمات</p>
                 <h2 id="catalog-dialog-title">{popupTitle(popup)}</h2>
               </div>
               <button

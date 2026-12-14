@@ -40,3 +40,7 @@ Update milestone status only in an Owner-reviewed documentation PR referencing v
 ## Operational references
 
 Use the [pilot procedure](deployment/WEBHOOK-PILOT.md) for controlled comparison, the [production guide](deployment/PRODUCTION-SHADOW-INSTALL.md) for approved updates and the [Telegram guide](deployment/FP-TELEGRAM-OWNER-SETUP.md) for opt-in delivery. Offline success cannot establish host health, upstream completeness or safe recovery.
+
+## Production maintenance follow-up (2026-12-14)
+
+The Owner-operated [production installer](deployment/PRODUCTION-SHADOW-INSTALL.md#maintenance-commands) includes local retention, explicit cleanup confirmation, credential maintenance and verified dump metadata. Registry cleanup is separate and requires an Owner-approved inventory and exact plan; never run it during publication. Restore rehearsal and financial reconciliation remain independent verification tasks. These maintenance changes do not authorize a live cutover or a host deployment.

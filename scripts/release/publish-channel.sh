@@ -17,7 +17,8 @@ trap 'rm -rf -- "$work"' EXIT
 python3 scripts/release/package-bundle.py "$work/payload"
 printf 'FROM scratch\nCOPY payload/ /bundle/\n' > "$work/Dockerfile"
 docker build --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
-  --label "org.opencontainers.image.revision=$GITHUB_SHA" -t "$prefix-deploy:$GITHUB_SHA" "$work"
+  --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+  --label "io.fair-platform.image-role=deployment" -t "$prefix-deploy:$GITHUB_SHA" "$work"
 docker push "$prefix-deploy:$GITHUB_SHA"
 # Move the installer channel only after all four runtime images are available.
 for service in owner-api web caddy postgres deploy; do

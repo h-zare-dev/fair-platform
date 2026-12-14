@@ -39,3 +39,7 @@ Current Actions publish gated GHCR images. No SSH rollout job is present. The St
 
 ## Production Access
 AI agents have no autonomous production SSH or deploy authority. The human Owner controls credentials, Ready, merges, infrastructure, production upgrades and financial cutover.
+
+### Maintenance boundaries
+
+Local image retention must verify ownership, exact runtime pins and container references; never globally prune a shared host. PasarGuard credential rotation preserves SHADOW and Telegram settings and refuses upstream changes while either is active. Registry deletion requires a complete external-installation inventory, exact approved plan and paused publication; see the [production guide](deployment/PRODUCTION-SHADOW-INSTALL.md). No automated production or registry deletion authority is granted to agents.

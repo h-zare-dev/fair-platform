@@ -10,7 +10,10 @@ import re
 import shutil
 import stat
 import subprocess
+import sys
 from pathlib import Path
+
+sys.dont_write_bytecode = True
 
 from preflight import validate
 
@@ -55,6 +58,27 @@ def backup_candidates(root):
 
 def docker(*args):
     return subprocess.check_output(["docker", *args], text=True).strip()
+
+
+def dangling_deploy_candidates(images, protected, active_sha):
+    result = []
+    for image in images:
+        labels = image.get("Config", {}).get("Labels") or {}
+        image_id = image.get("Id", "")
+        digests = image.get("RepoDigests") or []
+        role = labels.get("io.fair-platform.image-role")
+        deploy_digest = bool(digests) and all(
+            re.fullmatch(re.escape(PREFIX + "deploy@sha256:") + r"[0-9a-f]{64}", digest)
+            for digest in digests)
+        if (re.fullmatch(r"sha256:[0-9a-f]{64}", image_id)
+                and image_id not in protected and not image.get("RepoTags")
+                and labels.get("org.opencontainers.image.source") == "https://github.com/h-zare-dev/fair-platform"
+                and SHA.fullmatch(labels.get("org.opencontainers.image.revision", ""))
+                and labels["org.opencontainers.image.revision"] != active_sha
+                and (role == "deployment" or (role is None and deploy_digest))
+                and (not digests or deploy_digest)):
+            result.append(image_id)
+    return sorted(set(result))
 
 
 def legacy_status(legacy, containers):
@@ -135,6 +159,9 @@ def plan(settings, releases, backups):
         if (repo in {PREFIX + app for app in APPS} and SHA.fullmatch(tag)
                 and tag not in keep and image_id not in protected):
             tags.append(repo + ":" + tag)
+    dangling_ids = docker("image", "ls", "--filter", "dangling=true", "--no-trunc", "-q").splitlines()
+    dangling = json.loads(docker("image", "inspect", *sorted(set(dangling_ids)))) if dangling_ids else []
+    tags.extend(dangling_deploy_candidates(dangling, protected, sha))
     # Never remove the legacy checkout as part of routine retention.
     legacy = releases.parent / "fair-platform"
     print(legacy_status(legacy, containers), legacy)
@@ -175,6 +202,12 @@ def main():
             print("DRY_RUN_ONLY")
             return
         for tag in tags:
+            if tag.startswith("sha256:"):
+                ids = docker("ps", "-aq").splitlines()
+                used = {c["Image"] for c in json.loads(docker("inspect", *ids))} if ids else set()
+                images = json.loads(docker("image", "inspect", tag))
+                if tag not in dangling_deploy_candidates(images, used, validate(settings / "release.env")["RELEASE_SHA"]):
+                    raise ValueError("Deployment image changed since preview")
             subprocess.run(["docker", "image", "rm", tag], check=True)
         for path in dirs:
             shutil.rmtree(path)

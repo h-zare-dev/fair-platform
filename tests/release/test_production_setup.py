@@ -84,8 +84,10 @@ class ProductionSetupTests(unittest.TestCase):
             self.assertRegex(password, r'^[0-9a-f]{64}$')
             self.assertIn('/fair_platform', (secret_dir / 'runtime_database_url').read_text())
             self.assertIn('fair_backup', (secret_dir / 'backup_pgpass').read_text())
-            self.assertNotEqual(password, (settings / 'runtime_role_password').read_text())
-            self.assertNotEqual(password, (settings / 'backup_role_password').read_text())
+            self.assertFalse((settings / 'runtime_role_password').exists())
+            self.assertFalse((settings / 'backup_role_password').exists())
+            self.assertNotEqual(password, (secret_dir / 'runtime_database_url').read_text().split(':')[2].split('@')[0])
+            self.assertNotEqual(password, (secret_dir / 'backup_pgpass').read_text().strip().split(':')[-1])
             with self.assertRaisesRegex(ValueError, 'ALREADY_EXIST'):
                 provisioning.provision(settings, os.geteuid(), os.geteuid())
             self.assertEqual((secret_dir / 'postgres_password').read_text(), password)
@@ -186,7 +188,7 @@ class ProductionSetupTests(unittest.TestCase):
 
     def test_operator_scripts_have_valid_bash_syntax(self):
         for name in ('install.sh', 'backup.sh', 'resolve-release.sh', 'setup.sh', 'bootstrap.sh',
-                     'change-host.sh', 'upgrade.sh'):
+                     'change-host.sh', 'upgrade.sh', 'restore.sh'):
             result = subprocess.run(['bash', '-n', str(ROOT / 'scripts/production' / name)],
                                     capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, f'{name}: {result.stderr}')
@@ -238,7 +240,7 @@ class ProductionSetupTests(unittest.TestCase):
         pinning = (ROOT / 'scripts/production/pin-update.py').read_text()
         self.assertIn('SCHEMA_OR_POSTGRES_CHANGED', upgrade)
         self.assertIn('docker volume inspect fair-production_postgres_data', upgrade)
-        self.assertIn('bash "$previous/scripts/production/backup.sh"', upgrade)
+        self.assertIn('bash "$candidate/scripts/production/backup.sh"', upgrade)
         self.assertIn('rollback()', upgrade)
         self.assertIn('--no-deps --wait owner-api web caddy', upgrade)
         self.assertIn('PRODUCTION_UPDATE_COMPLETE', upgrade)

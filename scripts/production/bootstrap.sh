@@ -13,17 +13,21 @@ die() { printf 'FAIR_BOOTSTRAP_ERROR: %s\n' "$*" >&2; exit 1; }
 [[ "$ID" == ubuntu ]] || die 'Ubuntu required.'
 
 mode=${1:-auto}
-[[ $# -le 2 ]] || die 'Usage: fair-platform-install.sh [install|update|host|directory]'
+[[ $# -le 2 ]] || die 'Usage: fair-platform-install.sh [install|update|host|directory|backup|restore|cleanup]'
 installed=false
 [[ -f /etc/fair-production/installed ]] && installed=true
 if [[ "$mode" == auto ]]; then
   if [[ "$installed" == true ]]; then
-    printf 'Fair Platform is installed. Choose: [u]pdate / change [h]ost / [d]irectory: '
+    printf '\nFair Platform Manager\n1) Update\n2) Backup\n3) Restore\n4) Cleanup (preview)\n5) Change host\n6) PasarGuard settings\n0) Exit\nChoice: '
     read -r choice
     case "$choice" in
-      u|U) mode=update ;;
-      h|H) mode=host ;;
-      d|D) mode=directory ;;
+      1|u|U) mode=update ;;
+      2) mode=backup ;;
+      3) mode=restore ;;
+      4) mode=cleanup ;;
+      5|h|H) mode=host ;;
+      6|d|D) mode=directory ;;
+      0) exit 0 ;;
       *) die 'Invalid menu selection.' ;;
     esac
   else
@@ -32,8 +36,8 @@ if [[ "$mode" == auto ]]; then
 fi
 case "$mode" in
   install) [[ "$installed" == false ]] || die 'Already installed; use update.' ;;
-  update|host|directory) [[ "$installed" == true ]] || die 'Not installed; use install.' ;;
-  *) die 'Usage: fair-platform-install.sh [install|update|host|directory]' ;;
+  update|host|directory|backup|restore|cleanup) [[ "$installed" == true ]] || die 'Not installed; use install.' ;;
+  *) die 'Usage: fair-platform-install.sh [install|update|host|directory|backup|restore|cleanup]' ;;
 esac
 
 if ! command -v curl >/dev/null || ! command -v python3 >/dev/null || \
@@ -112,6 +116,20 @@ if [[ "$mode" == install || "$mode" == update ]]; then
     bash "$candidate/scripts/production/upgrade.sh" "$candidate" "$active"
   fi
   printf '%s\n' "$channel" > "$settings/channel"
+elif [[ "$mode" == backup ]]; then
+  exec 8>/etc/fair-production/setup.lock
+  flock -n 8 || die 'Another production operation is running.'
+  bash "$active/scripts/production/backup.sh"
+elif [[ "$mode" == restore ]]; then
+  [[ -f "$active/scripts/production/restore.sh" ]] || die 'Update first.'
+  bash "$active/scripts/production/restore.sh"
+elif [[ "$mode" == cleanup ]]; then
+  [[ -f "$active/scripts/production/retention.py" ]] || die 'Update first.'
+  case "${2:-}" in
+    '') python3 "$active/scripts/production/retention.py" ;;
+    --apply) python3 "$active/scripts/production/retention.py" --apply ;;
+    *) die 'Usage: cleanup [--apply]' ;;
+  esac
 elif [[ "$mode" == host ]]; then
   [[ -f "$active/scripts/production/change-host.sh" ]] || die 'Upgrade the old production release first.'
   read -r -p 'New panel hostname, IPv4 or localhost: ' new_host

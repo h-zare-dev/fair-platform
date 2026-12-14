@@ -137,8 +137,7 @@ no opening debt. Follow the [pilot checks](WEBHOOK-PILOT.md).
 is not disaster recovery.** Before any real ongoing data intake, the Owner must
 configure encrypted **off-host** copies on a recurring schedule, test an
 isolated restore, monitor failures and protect credentials; this PR cannot
-choose their storage destination or certify a restore drill. No unattended
-backup deletion or database restore is provided. Do not run `down -v`, wipe
+choose their storage destination or certify a restore drill. Retention and restore are Owner-controlled as described below. Do not run `down -v`, wipe
 volumes, reuse Staging secrets or import the old database automatically.
 
 Use the public installer with `update` for schema-stable application releases.
@@ -155,3 +154,27 @@ no-backup/privileged-password SSH and auto-deploy exceptions.
 Verify the active SHA, service health, unchanged PostgreSQL container and volume, and expected migration history. Compare the same closed dates, totals, reviews and delivery history. Check effective clocks, period switches, sync and preview before any manual send. Do not reinitialize an existing baseline. Historical imports require separate provenance and identity continuity checks. Never assume a fresh installation includes an archive.
 
 A successful update does not establish financial cutover readiness. Require parallel comparison, reconciliation, independent restore evidence and explicit Owner authorization before changing that boundary.
+
+## Maintenance commands
+
+Refresh the local installer from the reviewed active bundle after the update:
+`install -m 0700 "$(cat /etc/fair-production/active-bundle)/scripts/production/bootstrap.sh" /root/fair-platform-install.sh`.
+Use `backup` for a manual local dump, `restore` for a same-release recovery
+rehearsal, `cleanup` for a preview, and `cleanup --apply` to apply retention.
+A successful update attempts retention; failure is a warning, not rollback.
+Retain the active and two most recently archived installed releases and any
+referenced bundle/image. Retain seven ordinary dumps; migration, rescue and
+pre-metadata dumps are never pruned. History, secrets, volumes, networks,
+legacy checkout, PostgreSQL and GHCR are not pruned. Never delete registry
+images without an inventory of every installation and rollback dependency.
+
+New backups retain object ACL and ownership information, record the release,
+kind and SHA-256, and read every archive block before publication. This does
+not replace an off-host restore drill. Restore rehearses a locally generated,
+metadata-bearing, exact-active-release dump in a separate database on the
+existing PostgreSQL instance; the live database is never overwritten by this
+command. The rehearsal DB is restricted to the administrator and retained
+for manual verification. A separate reviewed cutover and upstream/Telegram
+reconciliation plan is required before switching the production database.
+Older dumps need a separate recovery procedure. No automatic database
+rollback is performed during an application update.

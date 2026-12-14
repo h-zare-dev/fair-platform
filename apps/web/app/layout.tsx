@@ -1,3 +1,4 @@
+import { panelSettings } from '../lib/panel-settings';
 import './globals.css';
 import './owner.css';
 import { ToastProvider } from '../components/feedback-toast';
@@ -12,25 +13,28 @@ function systemName() {
   return process.env.FAIR_SYSTEM_NAME?.trim() || 'اینترنت عادلانه';
 }
 
-export function generateMetadata(): Metadata {
+export async function generateMetadata(): Promise<Metadata> {
+  const name = (await panelSettings())?.systemName ?? systemName();
   return {
-    title: `${systemName()} | پنل مدیریت`,
-    description: `داشبورد فارسی مدیریت ${systemName()}`,
+    title: `${name} | پنل مدیریت`,
+    description: `داشبورد فارسی مدیریت ${name}`,
   };
 }
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: Readonly<{ children: ReactNode }>) {
+  const panel = await panelSettings();
   return (
     <html lang="fa" dir="rtl">
       <body>
-        <SystemNameProvider name={systemName()}>
+        <SystemNameProvider name={panel?.systemName ?? systemName()}>
           <FilterCalendar
             defaultValue={
-              process.env.FAIR_FILTER_CALENDAR === 'gregorian'
+              panel?.filterCalendar ??
+              (process.env.FAIR_FILTER_CALENDAR === 'gregorian'
                 ? 'gregorian'
-                : 'jalali'
+                : 'jalali')
             }
           >
             <ToastProvider>{children}</ToastProvider>

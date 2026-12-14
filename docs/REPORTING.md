@@ -65,4 +65,9 @@ These views read the existing SHADOW records. Disabling FAIR_SHADOW_ENABLED stop
 
 The monitor has separate History and Processing errors tabs. Only the time range is shared. The initial window is 24 hours. The open-error badge selects all time and open issues. Custom event filters use receipt days with UTC midnight boundaries and an exclusive upper bound. Short windows refresh every ten seconds on the visible first page. Longer periods and custom ranges use manual refresh. Refresh reads the active view and never replays a webhook.
 
-Settings → General stores the filter picker preference in the current browser. Server default clears that override and follows the optional Web-only FAIR_FILTER_CALENDAR (jalali or gregorian, default jalali). Existing release files remain valid. No database migration or manual configuration is required. The picker converts selected dates back to each caller's existing format. Leave FAIR_REPORT_CALENDAR, report rows, grouping, close times and delivery schedules unchanged. See [the configuration inventory](ENV-INVENTORY-FA.md).
+Settings → General saves the shared filter picker calendar and system name in PostgreSQL.
+Existing browser overrides are ignored. Picker selections use each caller's existing date format.
+The report calendar, month/week grouping, stored statements and event timestamps remain unchanged.
+The authenticated panel uses the saved name. Login uses the deployment default.
+General displays runtime accounting parameters read-only. Edit the existing close time in
+Telegram scheduling. See [upgrade and recovery](deployment/FP-TELEGRAM-OWNER-SETUP.md).

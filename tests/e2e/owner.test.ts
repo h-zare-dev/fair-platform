@@ -686,6 +686,7 @@ it('additive migrations upgrade prior schema and reverse only in disposable DB',
   ).toEqual([{ schedule: {} }]);
   await db.undoLastMigration({ transaction: 'all' });
   await db.undoLastMigration({ transaction: 'all' });
+  await db.undoLastMigration({ transaction: 'all' });
   // Reverting only the message extension must keep the original outbox.
   await db.undoLastMigration({ transaction: 'all' });
   expect(
@@ -1021,6 +1022,7 @@ it('preserves existing accounting evidence and settings through the schedule upg
   const original: unknown = await snapshot();
   await db.undoLastMigration({ transaction: 'all' });
   await db.undoLastMigration({ transaction: 'all' });
+  await db.undoLastMigration({ transaction: 'all' });
   expect(await snapshot()).toEqual(original);
   await db.runMigrations({ transaction: 'all' });
   expect(await snapshot()).toEqual(original);
@@ -1074,6 +1076,7 @@ it('preserves existing accounting evidence and settings through the schedule upg
     periods,
     sendTime: '00:25',
   });
+  await db.undoLastMigration({ transaction: 'all' });
   await db.undoLastMigration({ transaction: 'all' });
   await expect(db.undoLastMigration({ transaction: 'all' })).rejects.toThrow(
     'SAVED_TELEGRAM_SCHEDULE_EXISTS',

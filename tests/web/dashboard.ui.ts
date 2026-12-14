@@ -610,7 +610,11 @@ test('saved archive selection cannot change live reports, dashboard or settings'
   ).toHaveCount(0);
   await page.goto('/settings/general');
   await page.getByLabel('تقویم انتخاب تاریخ فیلترها').selectOption('gregorian');
-  await page.reload();
+  const reloaded = page.waitForEvent('load');
+  const saved = page.waitForResponse('**/owner/settings/general');
+  await page.getByRole('button', { name: 'ذخیره تنظیمات عمومی' }).click();
+  expect((await saved).ok()).toBe(true);
+  await reloaded;
   await expect(page.getByLabel('تقویم انتخاب تاریخ فیلترها')).toHaveValue(
     'gregorian',
   );

@@ -102,8 +102,18 @@ def verify(candidate, previous, old_sha, migration_mode=False):
               for path, (_, after) in guarded_runtime.items()
               if path not in ('apps/api/src/owner/cli.ts', 'apps/api/src/owner/release-check.ts')) and (
         old.get(prefix+'telegram-schedule-migration.ts') == 'cf30174d9da687d069b88527c812c26b0393c3ba')
+    panel_upgrade = old_sha == 'f51046d686cdb881731ab886f23ce09bcf41c4ea' and changes == {
+        'apps/api/src/owner/cli.ts': ('2739f2b515632a97e96b18d3a5dcd846cc7ff2c8', '32aecd756f6aa464be610cf62828c5cdc43d6bd6'),
+        'apps/api/src/owner/release-check.ts': ('c9e8a7822490f15fe52d7da8239a5132f9f39f61', '5db32f7d4f0deec363148304b2924f1f6db08e0d'),
+        'apps/api/src/owner/infrastructure/database.ts': ('d8083e0add475cf6ce18f8c09f0700261973f874', '4996f532fd973a4c409181b8d329155435d71ea2'),
+        'apps/api/src/owner/infrastructure/panel-settings-migration.ts': (None, 'ae610dd8cd500afdd1f998e3fcf5b2d56dd7813a'),
+        'docker/production/runtime-grants.sql': ('f67f1200fd23f4f822e84bc4945d1b941fa3d1e3', '6c30a8d0c5905f12fa6339ecbfa01bdc7341c76d'),
+    } and all(old.get(path) == after and new.get(path) == after
+              for path, (_, after) in guarded_runtime.items()
+              if path not in ('apps/api/src/owner/cli.ts', 'apps/api/src/owner/release-check.ts')) and (
+        old.get(prefix+'issue-resolution-migration.ts') == 'c4383ef7ef39d1611673795e7eef55b1c9f2a4b6')
     if not old or (changes and not (gib_upgrade or telegram_upgrade or postgres_os_refresh
-                                    or message_upgrade or schedule_upgrade or issue_upgrade)):
+                                    or message_upgrade or schedule_upgrade or issue_upgrade or panel_upgrade)):
         raise ValueError('SCHEMA_OR_POSTGRES_CHANGED')
     close_time = None
     for path, expected in old.items():
@@ -120,7 +130,7 @@ def verify(candidate, previous, old_sha, migration_mode=False):
                 raise ValueError('Modified installed file: ' + path)
 
     if migration_mode:
-        return ('gib-review' if gib_upgrade else 'telegram-reports' if telegram_upgrade
+        return ('panel-settings' if panel_upgrade else 'gib-review' if gib_upgrade else 'telegram-reports' if telegram_upgrade
                 else 'telegram-messages' if message_upgrade
                 else 'telegram-schedule' if schedule_upgrade else 'issue-resolution' if issue_upgrade else 'none')
     return close_time or ''

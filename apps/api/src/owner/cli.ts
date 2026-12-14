@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { importPanelSettings } from './infrastructure/panel-settings.js';
 import { randomUUID, createHash } from 'node:crypto';
 import { createOwnerDataSource } from './infrastructure/database.js';
 import { PostgresOwnerAuth } from './infrastructure/auth-store.js';
@@ -30,6 +32,7 @@ async function main() {
       'migrate-telegram-messages',
       'migrate-telegram-schedule',
       'migrate-issue-resolution',
+      'migrate-panel-settings',
       'seed',
       'import-private-replay-identities',
       'import-replay-archive',
@@ -52,18 +55,21 @@ async function main() {
       command === 'migrate-telegram-reports' ||
       command === 'migrate-telegram-messages' ||
       command === 'migrate-issue-resolution' ||
+      command === 'migrate-panel-settings' ||
       command === 'migrate-telegram-schedule'
     ) {
       const expected =
-        command === 'migrate-gib-review'
-          ? 'GibReview1792700000000'
-          : command === 'migrate-telegram-reports'
-            ? 'TelegramReports1792800000000'
-            : command === 'migrate-telegram-messages'
-              ? 'TelegramMessages1792900000000'
-              : command === 'migrate-issue-resolution'
-                ? 'IssueResolution1793100000000'
-                : 'TelegramSchedule1793000000000';
+        command === 'migrate-panel-settings'
+          ? 'PanelSettings1793200000000'
+          : command === 'migrate-gib-review'
+            ? 'GibReview1792700000000'
+            : command === 'migrate-telegram-reports'
+              ? 'TelegramReports1792800000000'
+              : command === 'migrate-telegram-messages'
+                ? 'TelegramMessages1792900000000'
+                : command === 'migrate-issue-resolution'
+                  ? 'IssueResolution1793100000000'
+                  : 'TelegramSchedule1793000000000';
       const applied: { name: string }[] = await db.query(
         'SELECT name FROM migrations',
       );
@@ -80,6 +86,8 @@ async function main() {
       )
         throw new Error('UNEXPECTED_SCHEMA');
       if (pending.length) await db.runMigrations({ transaction: 'all' });
+      if (command === 'migrate-panel-settings')
+        await importPanelSettings(db, JSON.parse(readFileSync(0, 'utf8')));
     } else if (command === 'import-replay-archive') {
       if (process.env.FAIR_SHADOW_ENABLED !== 'true')
         throw new Error('SHADOW_ONLY_IMPORT_REQUIRED');

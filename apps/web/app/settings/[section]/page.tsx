@@ -1,3 +1,4 @@
+import { panelSettings } from '../../../lib/panel-settings';
 import { GeneralSettings } from '../../../components/filter-calendar';
 import { notFound, redirect } from 'next/navigation';
 import { ownerSession } from '../../../lib/session';
@@ -42,7 +43,7 @@ export default async function SettingsSectionPage({
       <OwnerHeader active="settings" />
       <main className="dashboard settings-main">
         {section === 'general' ? (
-          <GeneralSettings />
+          <GeneralSettings settings={await panelSettings()} />
         ) : section === 'webhook' ? (
           <section className="settings-catalog">
             <div className="settings-heading">

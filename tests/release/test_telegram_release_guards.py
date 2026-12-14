@@ -45,6 +45,12 @@ SCHEDULE_TRANSITION = {
 
 ISSUE_TRANSITION = {'apps/api/src/owner/cli.ts': '2739f2b515632a97e96b18d3a5dcd846cc7ff2c8', 'apps/api/src/owner/release-check.ts': 'c9e8a7822490f15fe52d7da8239a5132f9f39f61', 'apps/api/src/owner/infrastructure/database.ts': 'd8083e0add475cf6ce18f8c09f0700261973f874', 'apps/api/src/owner/infrastructure/issue-resolution-migration.ts': 'c4383ef7ef39d1611673795e7eef55b1c9f2a4b6', 'docker/production/runtime-grants.sql': 'f67f1200fd23f4f822e84bc4945d1b941fa3d1e3'}
 
+PANEL_TRANSITION = {'apps/api/src/owner/cli.ts': '32aecd756f6aa464be610cf62828c5cdc43d6bd6',
+ 'apps/api/src/owner/infrastructure/database.ts': '4996f532fd973a4c409181b8d329155435d71ea2',
+ 'apps/api/src/owner/infrastructure/panel-settings-migration.ts': 'ae610dd8cd500afdd1f998e3fcf5b2d56dd7813a',
+ 'apps/api/src/owner/release-check.ts': '5db32f7d4f0deec363148304b2924f1f6db08e0d',
+ 'docker/production/runtime-grants.sql': '6c30a8d0c5905f12fa6339ecbfa01bdc7341c76d'}
+
 class TelegramReleaseGuards(unittest.TestCase):
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
@@ -84,6 +90,19 @@ class TelegramReleaseGuards(unittest.TestCase):
         self.assertEqual(len(approved), len(set(approved)))
         self.assertEqual(expected, sorted(approved))
 
+    def test_panel_upgrade(self):
+        self.revision = 'f51046d686cdb881731ab886f23ce09bcf41c4ea'
+        (self.old/'REVISION').write_text(self.revision)
+        before = {**self.after, **MESSAGE_TRANSITION, **SCHEDULE_TRANSITION, **ISSUE_TRANSITION}
+        after = {**before, **PANEL_TRANSITION}
+        grant = 'docker/production/runtime-grants.sql'
+        (self.old/'docker/production').mkdir(parents=True, exist_ok=True)
+        (self.old/grant).write_bytes((ROOT/grant).read_bytes().split(b'GRANT SELECT,UPDATE(system_name')[0])
+        self.assertEqual(self.check(before=before, after=after), 'panel-settings')
+        for path in PANEL_TRANSITION:
+            with self.assertRaisesRegex(ValueError, 'SCHEMA_OR_POSTGRES_CHANGED'):
+                self.check(before=before, after={**after, path: '0'*40})
+
     def test_only_exact_telegram_schema_can_upgrade(self):
         self.assertEqual(self.check(), 'telegram-reports')
         self.assertEqual(self.check(migration=False), '')
@@ -97,6 +116,7 @@ class TelegramReleaseGuards(unittest.TestCase):
             **MESSAGE_TRANSITION,
             **SCHEDULE_TRANSITION,
             **ISSUE_TRANSITION,
+            **PANEL_TRANSITION,
         }.items():
             with self.subTest(path=path):
                 blob = (ROOT / path).read_bytes()

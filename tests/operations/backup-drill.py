@@ -70,6 +70,7 @@ try:
         'OwnerPasswordChange1792200000000',
         'OwnerPasswordRuntimeGrant1792400000000',
         'OwnerSafeGroupDelete1791400000000',
+        'PanelSettings1793200000000',
         'PasarguardBillingProjection1791500000000',
         'PasarguardInbox1790000000000',
         'PricingEngine1791200000000',

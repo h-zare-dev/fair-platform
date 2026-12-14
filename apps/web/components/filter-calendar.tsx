@@ -1,26 +1,9 @@
 'use client';
-import {
-  createContext,
-  useContext,
-  useEffect,
-  useState,
-  type ReactNode,
-} from 'react';
+import { createContext, useContext, useState, type ReactNode } from 'react';
+import type { Preferences } from '../lib/panel-settings';
 import type { ReportCalendar } from '../lib/report-calendar';
 
-type Preference = ReportCalendar | 'server';
-const key = 'fair.filterCalendar';
-const Context = createContext<{
-  defaultValue: ReportCalendar;
-  choice: Preference;
-  change: (v: Preference) => void;
-  error: boolean;
-}>({
-  defaultValue: 'jalali',
-  choice: 'server',
-  change: () => {},
-  error: false,
-});
+const Context = createContext<ReportCalendar>('jalali');
 export function FilterCalendar({
   defaultValue,
   children,
@@ -28,68 +11,146 @@ export function FilterCalendar({
   defaultValue: ReportCalendar;
   children: ReactNode;
 }) {
-  const [choice, setChoice] = useState<Preference>('server');
-  const [error, setError] = useState(false);
-  useEffect(() => {
-    function read() {
-      try {
-        const v = localStorage.getItem(key);
-        setChoice(v === 'gregorian' || v === 'jalali' ? v : 'server');
-      } catch {
-        setError(true);
-      }
-    }
-    read();
-    window.addEventListener('storage', read);
-    return () => window.removeEventListener('storage', read);
-  }, []);
-  function change(v: Preference) {
-    try {
-      if (v === 'server') localStorage.removeItem(key);
-      else localStorage.setItem(key, v);
-      setChoice(v);
-      setError(false);
-    } catch {
-      setError(true);
-    }
-  }
-  return (
-    <Context.Provider value={{ defaultValue, choice, change, error }}>
-      {children}
-    </Context.Provider>
-  );
+  return <Context.Provider value={defaultValue}>{children}</Context.Provider>;
 }
 export function useFilterCalendar() {
-  const { choice, defaultValue } = useContext(Context);
-  return choice === 'server' ? defaultValue : choice;
+  return useContext(Context);
 }
-export function GeneralSettings() {
-  const { choice, defaultValue, change, error } = useContext(Context);
+
+const weekdays: Record<string, string> = {
+  SATURDAY: 'شنبه',
+  SUNDAY: 'یکشنبه',
+  MONDAY: 'دوشنبه',
+  TUESDAY: 'سه‌شنبه',
+  WEDNESDAY: 'چهارشنبه',
+  THURSDAY: 'پنجشنبه',
+  FRIDAY: 'جمعه',
+};
+export function GeneralSettings({
+  settings,
+}: {
+  settings: Preferences | null;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  if (!settings)
+    return (
+      <p role="alert">
+        دریافت تنظیمات ناموفق بود. صفحه را دوباره بارگذاری کنید.
+      </p>
+    );
+  const a = settings.accounting;
   return (
     <section className="settings-catalog">
       <div className="settings-heading">
         <h1>تنظیمات عمومی</h1>
       </div>
-      <div className="filters">
+      <form
+        className="filters"
+        onSubmit={(e) => {
+          e.preventDefault();
+          const form = new FormData(e.currentTarget);
+          void (async () => {
+            setBusy(true);
+            setError('');
+            try {
+              const result = await fetch('/api/v1/owner/settings/general', {
+                method: 'POST',
+                headers: {
+                  'Content-Type': 'application/json',
+                  'X-Fair-CSRF': '1',
+                },
+                body: JSON.stringify({
+                  revision: settings.revision,
+                  systemName: form.get('systemName'),
+                  filterCalendar: form.get('filterCalendar'),
+                }),
+                signal: AbortSignal.timeout(10000),
+              });
+              if (result.status === 401) {
+                location.assign('/login');
+                return;
+              }
+              if (result.ok) {
+                location.reload();
+                return;
+              }
+              setError(
+                result.status === 409
+                  ? 'تنظیمات تغییر کرده است. صفحه را دوباره بارگذاری کنید.'
+                  : 'ذخیره انجام نشد. نام و تقویم را بررسی کنید.',
+              );
+            } catch {
+              setError('ارتباط با سرور برقرار نشد.');
+            } finally {
+              setBusy(false);
+            }
+          })();
+        }}
+      >
+        <label>
+          نام سامانه
+          <input
+            required
+            name="systemName"
+            maxLength={80}
+            defaultValue={settings.systemName}
+          />
+        </label>
         <label>
           تقویم انتخاب تاریخ فیلترها
-          <select
-            value={choice}
-            onChange={(e) => change(e.target.value as Preference)}
-          >
-            <option value="server">
-              پیش‌فرض سرور ({defaultValue === 'jalali' ? 'شمسی' : 'میلادی'})
-            </option>
+          <select name="filterCalendar" defaultValue={settings.filterCalendar}>
             <option value="jalali">شمسی</option>
             <option value="gregorian">میلادی</option>
           </select>
         </label>
-        <p className="muted">
-          انتخاب شما در این مرورگر ذخیره می‌شود. تاریخ گزارش‌ها و دوره‌های
-          حسابداری ثابت می‌مانند.
-        </p>
-      </div>
-      {error && <p role="alert">ذخیره‌سازی در این مرورگر در دسترس نیست.</p>}
+        <button disabled={busy}>
+          {busy ? 'در حال ذخیره…' : 'ذخیره تنظیمات عمومی'}
+        </button>
+      </form>
+      {error && <p role="alert">{error}</p>}
+      <p className="muted">
+        تقویم فیلترها در همه مرورگرها یکسان است. نام جدید روی گزارش‌های تازه
+        تلگرام هم نمایش داده می‌شود.
+      </p>
+      <section className="table-card">
+        <div className="section-heading">
+          <h2>تنظیمات حسابداری</h2>
+          <span className="badge">فقط نمایش</span>
+        </div>
+        <dl className="finance-facts">
+          {[
+            ['حسابداری سایه', a.shadow ? 'فعال' : 'غیرفعال'],
+            ['منطقه زمانی', a.zone],
+            ['شروع هفته', weekdays[a.weekStart] ?? a.weekStart],
+            [
+              'تقویم گزارش آرشیو',
+              a.reportCalendar === 'jalali' ? 'شمسی' : 'میلادی',
+            ],
+            [
+              'تطبیق ویرایش و ریست در ثبت شبانه',
+              a.nightlyWindow.toLocaleString('fa-IR') + ' ثانیه',
+            ],
+            [
+              'تطبیق در بازپخش',
+              a.replayWindow.toLocaleString('fa-IR') + ' ثانیه',
+            ],
+            [
+              'مهلت دریافت پس از نیمه‌شب',
+              a.graceMinutes.toLocaleString('fa-IR') + ' دقیقه',
+            ],
+            ['اعتبار حذف در بازپخش', a.replayCredit ? 'فعال' : 'غیرفعال'],
+          ].map(([label, value]) => (
+            <div key={label}>
+              <dt>{label}</dt>
+              <dd>{value}</dd>
+            </div>
+          ))}
+        </dl>
+        <a className="v-link" href="/settings/telegram">
+          تنظیم ساعت بستن حساب ←
+        </a>
+      </section>
     </section>
   );
 }

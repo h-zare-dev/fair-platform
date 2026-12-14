@@ -48,3 +48,4 @@ GRANT SELECT ON ALL SEQUENCES IN SCHEMA public TO fair_backup;
 GRANT SELECT ON fair_shadow_review_events TO fair_owner_runtime;
 GRANT SELECT,INSERT ON pasarguard_issue_resolutions TO fair_owner_runtime;
 GRANT UPDATE(resolved_at) ON pasarguard_ingestion_issues TO fair_owner_runtime;
+GRANT SELECT,UPDATE(system_name,filter_calendar,revision,changed_at) ON fair_panel_settings TO fair_owner_runtime;

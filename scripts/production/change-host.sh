@@ -51,6 +51,10 @@ if [[ -f "$settings/directory.env" ]]; then
 else
   compose+=(-f "$repo/docker/production/compose.yml")
 fi
+if [[ -e "$settings/telegram.enabled" || -L "$settings/telegram.enabled" ]]; then
+  [[ -f "$settings/telegram.enabled" && ! -L "$settings/telegram.enabled" && ! -s "$settings/telegram.enabled" && $(stat -c '%u:%a' "$settings/telegram.enabled") == 0:600 ]] || die 'Invalid Telegram activation marker.'
+  compose+=(-f "$repo/docker/production/compose.telegram.yml")
+fi
 changed=false
 rollback() {
   trap - INT TERM

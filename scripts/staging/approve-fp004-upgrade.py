@@ -64,7 +64,7 @@ class UpgradeError(Exception):
 
 def check_compose(previous, proposed, mode='initial'):
     """Only the one exact reviewed environment mapping may be added."""
-    if mode in ('group-delete', 'opening-baseline', 'private-identity', 'replay-archive', 'password-and-archive', 'password-runtime-grant', 'replay-source-identity', 'shadow-review', 'telegram-reports', 'gib-and-telegram-reports', 'telegram-messages', 'telegram-schedule', 'issue-resolution'):
+    if mode in ('group-delete', 'opening-baseline', 'private-identity', 'replay-archive', 'password-and-archive', 'password-runtime-grant', 'replay-source-identity', 'shadow-review', 'telegram-reports', 'gib-and-telegram-reports', 'telegram-messages', 'telegram-schedule', 'issue-resolution', 'panel-settings'):
         if proposed != previous:
             raise UpgradeError('STAGING_CONFIG_CHANGE_NOT_APPROVED')
         return
@@ -118,6 +118,7 @@ def check_proofs(approved, old, new, mode='initial'):
         'replay-source-identity': [(REPLAY_SOURCE_IDENTITY_MIGRATION, REPLAY_SOURCE_IDENTITY_FILE)],
         'telegram-reports': [(TELEGRAM_MIGRATION, TELEGRAM_MIGRATION_FILE)],
         'telegram-messages': [(MESSAGE_MIGRATION, MESSAGE_MIGRATION_FILE)],
+        'panel-settings': [('PanelSettings1793200000000', 'dist/owner/infrastructure/panel-settings-migration.js')],
         'issue-resolution': [('IssueResolution1793100000000', 'dist/owner/infrastructure/issue-resolution-migration.js')],
         'telegram-schedule': [(SCHEDULE_MIGRATION, SCHEDULE_MIGRATION_FILE)],
         'gib-and-telegram-reports': [
@@ -275,6 +276,7 @@ def review_and_approve(root, settings, proposed, sha, commands, mode='initial'):
              'shadow-review': 'STAGING_SHADOW_REVIEW_APPROVED',
              'telegram-reports': 'STAGING_TELEGRAM_REPORTS_MIGRATION_APPROVED',
              'telegram-messages': 'STAGING_TELEGRAM_MESSAGES_MIGRATION_APPROVED',
+             'panel-settings': 'STAGING_PANEL_SETTINGS_MIGRATION_APPROVED',
              'issue-resolution': 'STAGING_ISSUE_RESOLUTION_MIGRATION_APPROVED',
              'telegram-schedule': 'STAGING_TELEGRAM_SCHEDULE_MIGRATION_APPROVED',
              'gib-and-telegram-reports': 'STAGING_GIB_AND_TELEGRAM_MIGRATIONS_APPROVED',
@@ -290,7 +292,7 @@ def main():
     if mode not in ('initial', 'group-delete', 'opening-baseline', 'accounting-shadow',
                     'shadow-audit', 'report-calendar', 'private-identity', 'replay-archive', 'password-and-archive',
                     'password-runtime-grant', 'replay-source-identity', 'shadow-review', 'telegram-reports',
-                    'gib-and-telegram-reports', 'telegram-messages', 'telegram-schedule', 'issue-resolution'):
+                    'gib-and-telegram-reports', 'telegram-messages', 'telegram-schedule', 'issue-resolution', 'panel-settings'):
         raise UpgradeError('STAGING_OPERATOR_INVALID_INVOCATION')
     proposed = sys.stdin.buffer.read(30001)
     if len(proposed) > 30000:

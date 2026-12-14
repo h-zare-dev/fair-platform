@@ -93,23 +93,35 @@ elif [[ -n "$legacy_close" ]]; then
 fi
 if [[ -f "$schedule" ]]; then
   old_compose+=(--env-file "$schedule")
-  new_compose+=(--env-file "$schedule")
+
 fi
 telegram="$settings/telegram.env"
+marker="$settings/telegram.enabled"
+if [[ -e "$marker" || -L "$marker" ]]; then
+  [[ -f "$marker" && ! -L "$marker" && ! -s "$marker" && $(stat -c '%u:%a' "$marker") == 0:600 ]] || die 'Invalid Telegram activation marker.'
+fi
 if [[ -e "$telegram" || -L "$telegram" ]]; then
   [[ -f "$telegram" && ! -L "$telegram" && $(stat -c '%u:%a' "$telegram") == 0:600 ]] || die 'Unsafe telegram.env.'
-  [[ -d "$settings/secrets" && ! -L "$settings/secrets" && $(stat -c '%u:%a' "$settings/secrets") == 0:700 ]] || die 'Unsafe Telegram secrets directory.'
   python3 "$candidate/scripts/production/telegram-env-check.py" "$telegram" "$settings/directory.env" >/dev/null || die 'Telegram ENV failed validation.'
+fi
+mounted=$(docker inspect --format '{{range .Config.Env}}{{if eq (index (split . "=") 0) "FAIR_TELEGRAM_BOT_TOKEN_FILE"}}yes{{end}}{{end}}' fair-production-owner-api-1) || die 'Cannot verify Telegram activation.'
+if [[ "$mounted" == yes && ! -f "$telegram" && ! -f "$marker" ]]; then
+  die 'Active Telegram configuration missing. Restore the current configuration before upgrade.'
+fi
+if [[ -f "$telegram" || -f "$marker" ]]; then
+  [[ -f "$settings/directory.env" ]] || die 'Telegram sync requires directory.env.'
+  [[ -d "$settings/secrets" && ! -L "$settings/secrets" && $(stat -c '%u:%a' "$settings/secrets") == 0:700 ]] || die 'Unsafe Telegram secrets directory.'
   [[ -f "$candidate/docker/production/compose.telegram.yml" ]] || die 'Telegram overlay missing from candidate.'
   for name in telegram_bot_token pasarguard_admin_api_key; do
     secret="$settings/secrets/$name"
     [[ -f "$secret" && ! -L "$secret" && $(stat -c '%u:%g:%a' "$secret") == 1000:1000:600 ]] || die 'Unsafe or unreadable Telegram secret.'
   done
-  read -r -p 'Mount separately provisioned Telegram credentials (reporting remains OFF until Owner enables it)? [y/N]: ' telegram_approval
+  read -r -p 'Mount Telegram credentials and preserve current delivery settings? [y/N]: ' telegram_approval
   [[ "$telegram_approval" == [yY] || "$telegram_approval" == [yY][eE][sS] ]] || die 'Telegram credentials not approved.'
-  new_compose+=(--env-file "$telegram" -f "$candidate/docker/production/compose.telegram.yml")
+  new_compose+=(-f "$candidate/docker/production/compose.telegram.yml")
   if [[ -f "$previous/docker/production/compose.telegram.yml" ]]; then
-    old_compose+=(--env-file "$telegram" -f "$previous/docker/production/compose.telegram.yml")
+    [[ ! -f "$telegram" ]] || old_compose+=(--env-file "$telegram")
+    old_compose+=(-f "$previous/docker/production/compose.telegram.yml")
   fi
 fi
 "${new_compose[@]}" config --quiet || die 'Candidate Compose invalid.'
@@ -121,7 +133,12 @@ read -r -p 'I have reviewed the backup/recovery risk and approve the app-only up
 [[ "$backup_approval" == [yY] || "$backup_approval" == [yY][eE][sS] ]] || die 'Backup approval declined.'
 
 migration=$(python3 "$candidate/scripts/production/bundle-check.py" "$candidate" "$previous" "$old_sha" --migration) || die 'Bundle verification failed.'
-if [[ "$migration" == gib-review ]]; then
+if [[ "$migration" == panel-settings ]]; then
+  read -r -p 'Create panel preferences and import missing Telegram settings without replacing saved schedules? [y/N]: ' schema_approval
+  [[ "$schema_approval" == [yY] || "$schema_approval" == [yY][eE][sS] ]] || die 'Panel settings import declined.'
+  python3 "$candidate/scripts/production/panel-import.py" --import |
+    "${new_compose[@]}" run --rm --no-deps -T migrate node dist/owner/cli.js migrate-panel-settings || die 'Panel settings import failed. Previous containers retained.'
+elif [[ "$migration" == gib-review ]]; then
   read -r -p 'Apply the additive per-GiB SHADOW review migration [y/N]: ' schema_approval
   [[ "$schema_approval" == [yY] || "$schema_approval" == [yY][eE][sS] ]] || die 'Migration declined.'
   "${new_compose[@]}" run --rm --no-deps -T migrate node dist/owner/cli.js migrate-gib-review || die 'Review migration failed.'
@@ -174,5 +191,9 @@ chmod 0600 "$active_tmp"
 mv -f -- "$active_tmp" "$settings/active-bundle"
 activated=true
 trap - EXIT INT TERM
+if [[ "$migration" == panel-settings ]]; then
+  python3 "$candidate/scripts/production/panel-import.py" --retire || printf 'Legacy config archive incomplete. Keep original files for recovery.\n' >&2
+fi
+python3 "$candidate/scripts/production/release-history.py" || printf "Release history organization incomplete. Active release preserved.\n" >&2
 printf 'PRODUCTION_UPDATE_COMPLETE %s https://%s\n' "$new_sha" "$host"
 printf 'SHADOW=%s; no live billing; database volume and Owner credentials preserved.\n' "$shadow"

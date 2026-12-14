@@ -39,6 +39,7 @@ it('measures source-filtered and all-source receipt, creation and ordered source
   ];
   const evidence: unknown[] = [];
   await db.undoLastMigration({ transaction: 'all' });
+  await db.undoLastMigration({ transaction: 'all' });
   for (const stage of ['before', 'after']) {
     if (stage === 'after') {
       await db.runMigrations({ transaction: 'all' });

@@ -206,12 +206,15 @@ rollback is performed during an application update.
 
 On an existing configured installation, `directory` opens maintenance rather
 than initial setup. It displays the upstream URL and mounted SHADOW/Telegram
-state without showing secrets. The URL is locked while SHADOW or Telegram
-is active: a different upstream requires a separate identity/continuity
+state without showing secrets. The default Enter exits in read-only mode,
+without resolving Compose, reading key contents, rewriting ENV or restarting
+services. Type `ROTATE` when SHADOW/Telegram is active (or `EDIT` when both
+are inactive) to enter maintenance explicitly. The URL is locked while
+SHADOW or Telegram is active: a different upstream requires a separate identity/continuity
 review. When both are inactive the existing URL can be edited. The Owner
 may rotate the directory API key and, when Telegram is mounted, its separate
 PasarGuard admin key. Enter/no changes requires no restart. Changes require
-explicit approval and recreate only Owner API on the same immutable image
+explicit `APPLY` approval and recreate only Owner API on the same immutable image
 and overlays; choose a quiet maintenance window, since webhooks and delivery
 may be briefly interrupted. No financial or delivery switch is changed.
 Confirm key permissions and upstream identity before rotating. Health does
@@ -220,8 +223,8 @@ afterward before retiring the old key. On failure original files are restored
 and the old API restarted. An interrupted or failed rollback leaves a
 root-only `.directory-change` journal with original settings; stop maintenance
 and reconcile privately before removing it. Never print its contents.
-Initial opt-in on an installation without directory settings still uses the
-guided setup. Legacy Telegram ENV needs separate reconciliation.
+Initial opt-in on an installation without directory settings requires typing
+`SETUP` before entering guided setup. Legacy Telegram ENV needs separate reconciliation.
 
 ### Registry cleanup (Owner inventory first)
 

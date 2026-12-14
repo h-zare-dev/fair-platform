@@ -101,16 +101,19 @@ def assert_runtime(config, running, image, old_url, new_url):
         raise ValueError("Compose would change secret mounts")
 
 
-def main():
+def private_directory(folder):
+    info = folder.lstat()
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != 0 or stat.S_IMODE(info.st_mode) != 0o700:
+        raise ValueError("Unsafe settings directory")
+
+
+def main(settings=Path("/etc/fair-production"), repo=None):
     if os.geteuid() != 0 or not sys.stdin.isatty() or not sys.stdout.isatty():
         raise ValueError("Root/private terminal required")
     os.umask(0o077)
-    settings = Path("/etc/fair-production")
-    repo = Path(__file__).resolve().parents[2]
+    repo = repo if repo is not None else Path(__file__).resolve().parents[2]
     for folder in (settings, settings / "secrets"):
-        info = folder.lstat()
-        if not stat.S_ISDIR(info.st_mode) or info.st_uid != 0 or stat.S_IMODE(info.st_mode) != 0o700:
-            raise ValueError("Unsafe settings directory")
+        private_directory(folder)
     journal = settings / ".directory-change"
     with (settings / "setup.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -143,7 +146,10 @@ def main():
         if not directory.exists() and not directory.is_symlink():
             if shadow == "true" or telegram or "PASARGUARD_API_KEY_FILE" in env:
                 raise ValueError("Active directory configuration missing")
-            print("No directory configured. Opening guided initial setup.")
+            print("No directory configured.")
+            if input("Type SETUP to open initial opt-in, or Enter to exit: ") != "SETUP":
+                print("PASARGUARD_SETTINGS_UNCHANGED")
+                return
             fcntl.flock(lock, fcntl.LOCK_UN)
             subprocess.run(["bash", str(repo / "scripts/production/setup.sh")], check=True)
             return
@@ -153,6 +159,17 @@ def main():
         old_url = url(old_text.strip().split("=", 1)[1])
         if env.get("PASARGUARD_BASE_URL") != old_url:
             raise ValueError("Running URL differs from disk")
+        print(f"PasarGuard: {old_url}; SHADOW={shadow}; Telegram mounted={telegram}")
+        if shadow == "true" or telegram:
+            print("Upstream URL locked to preserve accounting identity and delivery.")
+            action = "ROTATE"
+        else:
+            action = "EDIT"
+        # Viewing is read-only. Do not even resolve Compose or read key contents
+        # unless the Owner explicitly enters the separate maintenance action.
+        if input(f"Enter to exit without changes; type {action} for maintenance: ") != action:
+            print("PASARGUARD_SETTINGS_UNCHANGED")
+            return
         compose = ["docker", "compose", "--env-file", str(settings / "release.env"),
                    "--env-file", str(safe(settings / "site.env"))]
         schedule = settings / "shadow-schedule.env"
@@ -167,9 +184,7 @@ def main():
         def config():
             return json.loads(run(*compose, "config", "--format", "json"))
         assert_runtime(config(), running, release["API_IMAGE"], old_url, old_url)
-        print(f"PasarGuard: {old_url}; SHADOW={shadow}; Telegram mounted={telegram}")
         if shadow == "true" or telegram:
-            print("Upstream URL locked to preserve accounting identity and delivery.")
             new_url = old_url
         else:
             new_url = url(input("HTTPS base URL (Enter to keep): ").strip() or old_url)
@@ -189,7 +204,7 @@ def main():
         if not changes:
             print("PASARGUARD_SETTINGS_UNCHANGED")
             return
-        if input("Confirm same upstream identity and recreate only Owner API? [y/N]: ").lower() != "y":
+        if input("Confirm same upstream identity and brief Owner API interruption; type APPLY: ") != "APPLY":
             print("PASARGUARD_SETTINGS_CANCELLED")
             return
         journal.mkdir(mode=0o700)

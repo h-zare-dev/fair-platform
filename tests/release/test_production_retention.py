@@ -36,6 +36,39 @@ class RetentionTests(unittest.TestCase):
             (root / "fair-20261201T000000Z.dump").symlink_to(target)
             self.assertEqual(retention.backup_candidates(root), [])
 
+    def test_cleanup_confirmation_is_exact_and_empty_plan_never_prompts(self):
+        def no_prompt(_):
+            self.fail("Empty cleanup must not prompt")
+        self.assertFalse(retention.confirm_cleanup([], [], [], no_prompt))
+        self.assertFalse(retention.confirm_cleanup([], ["image"], [], lambda _: "y"))
+        self.assertFalse(retention.confirm_cleanup([], ["image"], [], lambda _: ""))
+        self.assertTrue(retention.confirm_cleanup([], ["image"], [], lambda _: "DELETE"))
+
+    def test_legacy_references_include_stopped_containers_and_compose_labels(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            legacy = Path(tmp) / "fair-platform"
+            self.assertEqual(retention.legacy_status(legacy, []), "LEGACY_ABSENT")
+            legacy.mkdir()
+            self.assertEqual(retention.legacy_status(legacy, []),
+                             "LEGACY_UNREFERENCED_OWNER_REVIEW")
+            postgres = {"State": {"Running": False}, "Config": {"Labels": {
+                "com.docker.compose.project.working_dir": str(legacy / "docker/production")}}}
+            self.assertEqual(retention.legacy_status(legacy, [postgres]),
+                             "LEGACY_REFERENCED_KEEP")
+            self.assertEqual(retention.legacy_status(legacy, [{"Mounts": [
+                {"Source": str(legacy / "docker/production/Caddyfile")}]}]),
+                             "LEGACY_REFERENCED_KEEP")
+            legacy.rmdir()
+            legacy.symlink_to(tmp)
+            self.assertEqual(retention.legacy_status(legacy, []), "LEGACY_UNSAFE_KEEP")
+
+    def test_menu_cleanup_is_interactive_but_cli_defaults_to_preview(self):
+        script = (ROOT / "scripts/production/bootstrap.sh").read_text()
+        self.assertIn("4) mode=cleanup; menu_cleanup=true", script)
+        self.assertIn('retention.py" --interactive', script)
+        self.assertIn("""'') python3 "$active/scripts/production/retention.py" """.strip(), script)
+        self.assertIn('retention.py" --apply', script)
+
     def test_restore_requires_rescue_before_switch_and_never_drops_database(self):
         script = (ROOT / "scripts/production/restore.sh").read_text()
         self.assertIn("--single-transaction", script)

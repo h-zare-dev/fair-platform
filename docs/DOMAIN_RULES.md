@@ -107,7 +107,7 @@ The configurable 1–600 second window (default 600) and optional deletion credi
 
 ## Decisions and historical integrity
 
-- SHADOW stores the original close and item evidence. Blocking items and late arrivals can be resolved by linked review records. One decision for one account and day can cover multiple events. Count the decision once. Fixed package, eligible volume rate and explicit no-effect decisions are distinct.
+- SHADOW stores the original close and item evidence. Blocking items and late arrivals can be resolved by linked review records. The original linked decision for one account and day can cover multiple events and counts once. In the Open queue, each explicit row decision is independent. A batch can span accounts and days. No pairing or paid choice is implied. Each paid event (including an explicitly selected ambiguous reset) contributes its own amount and sold bytes. An explicit no-effect row resolves with zero for both. Omitted events remain pending. Fixed package, eligible volume rate and explicit no-effect decisions are distinct.
 - Current pending and amounts come from `fair_shadow_day_reports`. A zero-Toman review may coexist with original `PENDING_REVIEW` or `NEEDS_REVIEW` evidence. Neither a financial review nor a successful delivery certifies raw webhook completeness.
 - Financial transactions and finalized snapshots must remain immutable. A future live posting flow requires atomic linkage, pricing provenance and an audited adjustment path. Reviewing SHADOW evidence does not authorize rewriting the ledger, repricing history, or activating settlement.
 

@@ -27,6 +27,7 @@ import {
 import { TelegramReporting } from './infrastructure/telegram-reporting.js';
 import { TelegramBotClient } from './infrastructure/telegram-client.js';
 import { TelegramAdminSource } from './infrastructure/telegram-admin-sync.js';
+import { ReviewSnapshots } from './infrastructure/review-snapshots.js';
 import { PasarguardOpeningBaselineDirectory } from './infrastructure/opening-baseline-directory.js';
 import { PostgresOpeningBaseline } from './infrastructure/opening-baseline.js';
 import { PostgresReplayShadowJournal } from './infrastructure/replay-shadow-journal.js';
@@ -148,19 +149,19 @@ async function main() {
         : null;
     // Owner-controlled, test-only import. Never activates billing or cutover.
     // Requires both the read-only API and authenticated durable SHADOW inbox.
-    const openingBaseline =
+    const userDirectory =
       ingest &&
       config.FAIR_SHADOW_ENABLED === 'true' &&
       config.PASARGUARD_BASE_URL &&
       config.PASARGUARD_API_KEY_FILE
-        ? new PostgresOpeningBaseline(
-            db,
-            new PasarguardOpeningBaselineDirectory(
-              config.PASARGUARD_BASE_URL,
-              config.PASARGUARD_API_KEY_FILE,
-            ),
+        ? new PasarguardOpeningBaselineDirectory(
+            config.PASARGUARD_BASE_URL,
+            config.PASARGUARD_API_KEY_FILE,
           )
         : undefined;
+    const openingBaseline = userDirectory
+      ? new PostgresOpeningBaseline(db, userDirectory)
+      : undefined;
     const replayShadow =
       config.FAIR_SHADOW_ENABLED === 'true'
         ? new PostgresReplayShadowJournal(
@@ -218,6 +219,7 @@ async function main() {
         config.FAIR_TIME_ZONE,
         config.FAIR_CORRELATION_WINDOW_SECONDS,
         reportWeekStart,
+        userDirectory ? new ReviewSnapshots(userDirectory) : undefined,
       ),
       ingest?.receiver,
       ingest?.replayInbox,

@@ -80,3 +80,9 @@ The report calendar, month/week grouping, stored statements and event timestamps
 The authenticated panel uses the saved name. Login uses the deployment default.
 General displays runtime accounting parameters read-only. Edit the existing close time in
 Telegram scheduling. See [upgrade and recovery](deployment/FP-TELEGRAM-OWNER-SETUP.md).
+
+### Reviewing open events
+
+Open groups matching rows by source, billing administrator, accounting day and account. Search by username and page through ten groups at a time. Expand a group to review individual timestamps. Equal timestamps do not establish sequence. Current PasarGuard data may reflect later changes and cannot prove an earlier sale.
+
+Each row starts open. Checkboxes target bulk edits on the current page. Choose a rate, a fixed package per row, or no effect. A bulk rate needs an eligible rate on every selected row. Return any row to open to omit it. Review the final list across all pages and filters before confirming up to 100 decisions. Leaving the page discards unsaved edits. A conflict rejects the batch. Refresh and recheck before trying again. After a lost response, retry the unchanged request. Other pending rows still hold their administrator-day and delivery checks still apply.

@@ -72,3 +72,7 @@ See [configuration ownership](ENV-INVENTORY-FA.md) and [migration safeguards](de
 [CI](../.github/workflows/ci.yml) verifies changes and publishes eligible protected pushes. [Channel publication](../scripts/release/publish-channel.sh) moves the deployment bundle after the runtime images. Production adoption remains an [Owner operation](deployment/PRODUCTION-SHADOW-INSTALL.md). Staging ADRs describe a separate environment.
 
 Check `/health/live` and `/health/ready` separately from intake errors, closed dates, pending reviews and Telegram history. Keep identifiers and raw payloads out of public diagnostics.
+
+### Independent SHADOW review
+
+Under the authenticated owner operations/accounting routes, GET `ambiguities?grouped=1` pages matching groups and accepts an optional username substring in `search`. The ungrouped default continues to page events. POST `review-batch` accepts 1–100 unique events with independent UUIDs, package or rate references (both null for zero), expected decimal bytes and Toman. The server verifies each result against stored evidence and pricing in one transaction using the existing review lock. A conflict returns 409 and rolls back new writes. Identical retries reuse the recorded choices. Both new POST routes require owner authentication and CSRF validation. No schema, nightly classifier or dispatch changes.

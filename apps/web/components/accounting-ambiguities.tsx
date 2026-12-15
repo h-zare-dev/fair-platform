@@ -1,5 +1,5 @@
 'use client';
-import { ToastFeedback, useToast } from './feedback-toast';
+import { ToastFeedback } from './feedback-toast';
 import { useEffect, useState } from 'react';
 import { ReportAdminFilter } from './report-admin-filter';
 import { ReportDateRangePicker } from './report-date-range-picker';
@@ -10,39 +10,10 @@ import { reportDateToJalali } from '../lib/report-calendar';
 import { actions } from '../lib/views';
 import { OwnerHeader } from './owner-header';
 import { TelegramReportRowAction } from './telegram-report-delivery';
-import { formatGiB, formatInteger, formatUtc } from '../lib/traffic';
+import { formatGiB, formatInteger } from '../lib/traffic';
 
-const diagnosticText: Record<string, string> = {
-  MULTIPLE_CHANGES:
-    'در زمان بستن روز، بیش از دو رویداد ویرایش یا ریست برای این حساب وجود داشت.',
-  NO_SINGLE_PAIR: 'در زمان بستن روز دقیقاً یک ویرایش و یک ریست وجود نداشت.',
-  SOURCE_REVIEW: 'حداقل یکی از دو وبهوک برای بررسی حسابداری آماده نبود.',
-  PAIR_WINDOW: 'فاصلهٔ دو رویداد بیش از پنج دقیقه است.',
-  DURATION_CONFLICT: 'وبهوک‌ها دو مدت متفاوت ثبت کرده‌اند.',
-  CHECK_CLOSE_TARIFF:
-    'در زمان بستن روز، نرخ گیگی یکتا برای این مدیر یافت نشد. تخصیص تعرفه و عضویت مدیر در آن تاریخ را بررسی کنید.',
-  CHECK_CLOSE_PAIR:
-    'یک ویرایش و یک ریست در بازه پیدا شد. علت دقیق در ثبت قدیمی ذخیره نشده است.',
-};
-interface Case {
-  eventId: string;
-  accountId: string;
-  rateAssignmentId: string | null;
-  rateTomanPerGib: string | null;
-  accountName: string | null;
-  ownerName: string | null;
-  actorName: string | null;
-  action: string;
-  code: string;
-  diagnostic?: string;
-  sourceInstanceId: string;
-  billingAdminId: string;
-  localDay: string;
-  dataLimitBytes: string;
-  durationDays: number | null;
-  sourceTimestamp: string;
-  detectedAt: string;
-}
+import type { Case, ReviewPackage } from './review-model';
+import { ReviewQueue } from './review-queue';
 interface Page {
   rows: Case[];
   nextOffset: number | null;
@@ -77,18 +48,14 @@ export function AccountingAmbiguities({
   const queue = !manual && !history && !blocked && !reports;
   const [action, setAction] = useState('');
   const [until, setUntil] = useState(readDate('to'));
-  const [now, clock] = useState(0);
-  useEffect(() => {
-    clock(Date.now());
-    const timer = setInterval(() => clock(Date.now()), 60000);
-    return () => clearInterval(timer);
-  }, []);
+  const [search, setSearch] = useState('');
   const [admin, setAdmin] = useState(params.get('admin') ?? '');
-  const [adminName, setAdminName] = useState(params.get('name') ?? admin);
+  const [adminName, setAdminName] = useState(params.get('name') ?? '');
   const [reason, setReason] = useState('');
   const [day, setDay] = useState(readDate('from'));
   const [applied, setApplied] = useState({
     source: 'primary',
+    search: queue ? search : '',
     admin,
     reason,
     from: day,
@@ -99,11 +66,7 @@ export function AccountingAmbiguities({
   const [reportOffset, setReportOffset] = useState(0);
   const [offset, setOffset] = useState(0);
   const [page, setPage] = useState<Page>({ rows: [], nextOffset: null });
-  const [selected, setSelected] = useState<string[]>([]);
-  const [packageId, setPackageId] = useState('');
-  const [packages, setPackages] = useState<
-    { id: string; name: string; packageBytes?: string; amountToman?: string }[]
-  >([]);
+  const [packages, setPackages] = useState<ReviewPackage[]>([]);
   const [days, setDays] = useState<
     {
       source: string;
@@ -118,20 +81,21 @@ export function AccountingAmbiguities({
     }[]
   >([]);
   const [revision, setRevision] = useState(0);
-  const [saving, setSaving] = useState(false);
+
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState('');
-  const notify = useToast();
+
   useEffect(() => {
     if (manual) return;
     let active = true;
     setBusy(true);
-    setSelected([]);
+
     setError('');
     const params = new URLSearchParams({
       ...Object.fromEntries(Object.entries(applied).filter(([, v]) => v)),
       offset: String(offset),
-      limit: '25',
+      limit: queue ? '10' : '25',
+      ...(queue ? { grouped: '1' } : {}),
     });
     void Promise.all([
       !queue
@@ -150,8 +114,8 @@ export function AccountingAmbiguities({
             packages: {
               id: string;
               name: string;
-              packageBytes?: string;
-              amountToman?: string;
+              packageBytes: string;
+              amountToman: string;
             }[];
           }>(
             `/api/v1/owner/catalog/config?source=${encodeURIComponent(applied.source || 'primary')}`,
@@ -187,67 +151,6 @@ export function AccountingAmbiguities({
     queue,
     blocked,
   ]);
-  const selection = page.rows.filter((r) => selected.includes(r.eventId));
-  const first = selection[0];
-  const rate =
-    first?.rateAssignmentId &&
-    first.rateTomanPerGib &&
-    BigInt(first.dataLimitBytes) > 0n &&
-    selection.every(
-      (r) =>
-        r.accountId === first.accountId &&
-        r.billingAdminId === first.billingAdminId &&
-        r.localDay === first.localDay &&
-        r.sourceInstanceId === first.sourceInstanceId &&
-        r.dataLimitBytes === first.dataLimitBytes &&
-        r.rateAssignmentId === first.rateAssignmentId,
-    )
-      ? first
-      : null;
-  async function decide(chosen: string | null, rateAssignmentId?: string) {
-    setSaving(true);
-    setError('');
-    try {
-      const response = await fetch(
-        '/api/v1/owner/operations/accounting/review',
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'x-fair-csrf': '1' },
-          body: JSON.stringify({
-            id: crypto.randomUUID(),
-            eventIds: selected,
-            packageId: chosen,
-            rateAssignmentId,
-          }),
-        },
-      );
-      if (!response.ok) throw new Error();
-      window.dispatchEvent(new Event('fair-review'));
-      notify('تصمیم رفع ابهام ثبت شد.', 'success');
-      setRevision((v) => v + 1);
-    } catch {
-      setError(
-        'تصمیم ثبت نشد. رویدادهای یک حساب، یک مدیر و یک روز را انتخاب کنید.',
-      );
-    } finally {
-      setSaving(false);
-    }
-  }
-  const chosen = packages.find((p) => p.id === packageId);
-  const pair = page.rows.filter((i) => selected.includes(i.eventId));
-  const [a, b] = pair;
-  const gap =
-    pair.length === 2 &&
-    a.accountId === b.accountId &&
-    a.billingAdminId === b.billingAdminId &&
-    a.localDay === b.localDay &&
-    ['user_updated', 'data_usage_reset'].every((action) =>
-      pair.some((i) => i.action === action),
-    )
-      ? Math.abs(
-          Date.parse(a.sourceTimestamp) - Date.parse(b.sourceTimestamp),
-        ) / 1000
-      : null;
   return (
     <>
       <OwnerHeader active={reports ? 'reports' : 'dashboard'} />
@@ -288,6 +191,7 @@ export function AccountingAmbiguities({
                 setOffset(0);
                 setApplied({
                   source: 'primary',
+                  search: queue ? search : '',
                   admin,
                   reason,
                   from: day,
@@ -296,7 +200,20 @@ export function AccountingAmbiguities({
                 });
               }}
             >
+              {queue && (
+                <label>
+                  نام کاربری
+                  <input
+                    type="search"
+                    maxLength={100}
+                    value={search}
+                    placeholder="جستجوی حساب"
+                    onChange={(e) => setSearch(e.target.value)}
+                  />
+                </label>
+              )}
               <ReportAdminFilter
+                hideId
                 selectedId={admin}
                 selectedName={adminName}
                 onSelect={(id, name) => {
@@ -422,7 +339,7 @@ export function AccountingAmbiguities({
                               {blocked ? 'بررسی' : 'جزئیات'}
                             </a>
                           </td>
-                          <td>{d.ownerName || formatInteger(d.admin)}</td>
+                          <td>{d.ownerName || 'نام مدیر ثبت نشده'}</td>
                           <td>{formatGiB(d.soldBytes)}</td>
                           <td>{formatInteger(d.amountToman)}</td>
                           {reports && (
@@ -443,13 +360,13 @@ export function AccountingAmbiguities({
                           {!reports && (
                             <TelegramReportRowAction
                               adminId={d.admin}
-                              adminName={d.ownerName || d.admin}
+                              adminName={d.ownerName || 'نام مدیر ثبت نشده'}
                               period="day"
                               day={d.day}
                               from=""
                               to=""
                               pending={d.pending}
-                              disabled={saving || busy}
+                              disabled={busy}
                             />
                           )}
                         </tr>
@@ -483,220 +400,19 @@ export function AccountingAmbiguities({
               </section>
             )}
             {queue && (
-              <>
-                <section className="table-card">
-                  <div className="section-heading">
-                    <h2>موارد نیازمند بررسی</h2>
-                    {gap !== null && (
-                      <strong className="badge">
-                        فاصلهٔ ویرایش و ریست{' '}
-                        {formatInteger(Math.floor(gap / 60))} دقیقه و{' '}
-                        {formatInteger(Math.floor(gap % 60))} ثانیه
-                      </strong>
-                    )}
-                    {rate && (
-                      <button
-                        disabled={saving || busy}
-                        onClick={() =>
-                          void decide(null, rate.rateAssignmentId!)
-                        }
-                      >
-                        تأیید یک تمدید · {formatGiB(rate.dataLimitBytes)} ×{' '}
-                        {formatInteger(rate.rateTomanPerGib!)} تومان ={' '}
-                        {formatInteger(
-                          (BigInt(rate.dataLimitBytes) *
-                            BigInt(rate.rateTomanPerGib!) +
-                            1073741823n) /
-                            1073741824n,
-                        )}{' '}
-                        تومان
-                      </button>
-                    )}
-                    {packages.length > 0 && (
-                      <>
-                        {' '}
-                        <label>
-                          بسته{' '}
-                          <select
-                            value={packageId}
-                            onChange={(e) => setPackageId(e.target.value)}
-                          >
-                            <option value="">انتخاب بسته</option>
-                            {packages.map((p) => (
-                              <option key={p.id} value={p.id}>
-                                {p.name}
-                              </option>
-                            ))}
-                          </select>
-                          {chosen?.amountToman && chosen.packageBytes && (
-                            <small>
-                              {formatGiB(chosen.packageBytes)} ·{' '}
-                              {formatInteger(chosen.amountToman)} تومان
-                            </small>
-                          )}
-                        </label>
-                        <button
-                          disabled={
-                            busy || saving || !selected.length || !packageId
-                          }
-                          onClick={() => void decide(packageId)}
-                        >
-                          ثبت یک بسته
-                        </button>
-                      </>
-                    )}
-                    <button
-                      disabled={busy || saving || !selected.length}
-                      onClick={() => void decide(null)}
-                    >
-                      بدون اثر مالی
-                    </button>
-                  </div>
-                  {busy ? (
-                    <p className="empty">در حال بارگیری…</p>
-                  ) : page.rows.length === 0 ? (
-                    <p className="empty">
-                      ابهامی با این فیلتر ثبت نشده است. وضعیت دریافت و اجرای
-                      شبانه را جداگانه بررسی کنید.
-                    </p>
-                  ) : (
-                    <div className="table-scroll">
-                      <table>
-                        <thead>
-                          <tr>
-                            <th>انتخاب</th>
-                            <th>حساب و عملیات</th>
-                            <th>نوع ابهام</th>
-                            <th>مدیر مالک و روز</th>
-                            <th>حجم و مدت</th>
-                            <th>زمان رویداد</th>
-                            <th>شناسهٔ رویداد</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {page.rows.map((item) => (
-                            <tr
-                              key={item.eventId}
-                              data-selected={selected.includes(item.eventId)}
-                            >
-                              <td>
-                                <input
-                                  type="checkbox"
-                                  aria-label={`انتخاب رویداد ${item.eventId}`}
-                                  checked={selected.includes(item.eventId)}
-                                  onChange={(e) =>
-                                    setSelected(
-                                      e.target.checked
-                                        ? [...selected, item.eventId]
-                                        : selected.filter(
-                                            (id) => id !== item.eventId,
-                                          ),
-                                    )
-                                  }
-                                />
-                              </td>
-                              <td>
-                                <strong>
-                                  <bdi>
-                                    {item.accountName || 'نام کاربری ثبت نشده'}
-                                  </bdi>
-                                </strong>
-                                <small>
-                                  شناسهٔ حساب: {formatInteger(item.accountId)}
-                                </small>
-                                <small>
-                                  {item.action === 'user_updated'
-                                    ? 'ویرایش کاربر'
-                                    : item.action === 'data_usage_reset'
-                                      ? 'بازنشانی مصرف'
-                                      : item.action}
-                                </small>
-                              </td>
-                              <td>
-                                <strong className="warning-count">
-                                  {names[item.code] ?? item.code}
-                                </strong>
-                                {now > 0 && (
-                                  <small>
-                                    مدت انتظار{' '}
-                                    {formatInteger(
-                                      Math.max(
-                                        0,
-                                        Math.floor(
-                                          (now - Date.parse(item.detectedAt)) /
-                                            3600000,
-                                        ),
-                                      ),
-                                    )}{' '}
-                                    ساعت
-                                  </small>
-                                )}
-                                {item.diagnostic && (
-                                  <small>
-                                    {diagnosticText[item.diagnostic]}
-                                  </small>
-                                )}
-                                <small>
-                                  انجام‌دهنده:{' '}
-                                  <bdi>{item.actorName || 'ثبت نشده'}</bdi>
-                                </small>
-                              </td>
-                              <td>
-                                <strong>
-                                  <bdi>
-                                    {item.ownerName || 'نام مدیر ثبت نشده'}
-                                  </bdi>{' '}
-                                  ({formatInteger(item.billingAdminId)})
-                                </strong>
-                                <small>{item.localDay}</small>
-                              </td>
-                              <td>
-                                {formatGiB(item.dataLimitBytes)}
-                                <small>
-                                  {item.durationDays === null
-                                    ? 'مدت روزانه در رویداد مشخص نیست'
-                                    : `${formatInteger(item.durationDays)} روز`}
-                                </small>
-                              </td>
-                              <td>
-                                {formatUtc(item.sourceTimestamp)}
-                                <small>
-                                  ثبت ابهام: {formatUtc(item.detectedAt)}
-                                </small>
-                              </td>
-                              <td>{formatInteger(item.eventId)}</td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  )}
-                </section>
-                <div className="pagination">
-                  <span>
-                    این بخش مبلغ یا پکیج را حدس نمی‌زند و گزارش‌های بسته‌شده را
-                    تغییر نمی‌دهد.
-                  </span>
-                  {offset > 0 && (
-                    <button
-                      className="secondary"
-                      disabled={busy}
-                      onClick={() => setOffset(Math.max(0, offset - 25))}
-                    >
-                      صفحهٔ قبل
-                    </button>
-                  )}
-                  {page.nextOffset !== null && (
-                    <button
-                      className="secondary"
-                      disabled={busy}
-                      onClick={() => setOffset(page.nextOffset!)}
-                    >
-                      صفحهٔ بعد
-                    </button>
-                  )}
-                </div>
-              </>
+              <ReviewQueue
+                rows={page.rows}
+                packages={packages}
+                busy={busy}
+                failed={!!error}
+                offset={offset}
+                next={page.nextOffset}
+                navigate={setOffset}
+                saved={() => {
+                  setOffset(0);
+                  setRevision((v) => v + 1);
+                }}
+              />
             )}
           </>
         )}{' '}

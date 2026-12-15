@@ -13,19 +13,22 @@ type AdminPage = {
   nextOffset: number | null;
 };
 
-function verifiedName(admin: AdminOption): string {
+function verifiedName(admin: AdminOption, hideId: boolean): string {
   const name = admin.adminName;
   if (name && !/^anon-[0-9a-f]{8,64}$/i.test(name)) return name;
+  if (hideId) return 'نام مدیر تأیید نشده';
   return `نام مدیر تأیید نشده (شناسهٔ ${admin.billingAdminId})`;
 }
 
 export function ReportAdminFilter({
   runId,
+  hideId = false,
   selectedId,
   selectedName,
   onSelect,
 }: {
   runId?: string;
+  hideId?: boolean;
   selectedId: string;
   selectedName: string;
   onSelect: (id: string, name: string) => void;
@@ -145,11 +148,11 @@ export function ReportAdminFilter({
                     : 'secondary'
                 }
                 onClick={() => {
-                  onSelect(admin.billingAdminId, verifiedName(admin));
+                  onSelect(admin.billingAdminId, verifiedName(admin, hideId));
                   setOpen(false);
                 }}
               >
-                {verifiedName(admin)}
+                {verifiedName(admin, hideId)}
               </button>
             ))}
           </div>

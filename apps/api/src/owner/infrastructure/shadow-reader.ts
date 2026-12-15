@@ -1,3 +1,4 @@
+import type { ReviewSnapshots } from './review-snapshots.js';
 import { readDashboard, readBadges } from './dashboard.js';
 import type { DashboardRange } from '../application/dashboard-range.js';
 import { localJalaliDate } from '@fair-platform/calendar';
@@ -7,7 +8,7 @@ import {
   type ReportPeriod,
   type ReportWeekStart,
 } from '../application/shadow-report-periods.js';
-import type { DataSource } from 'typeorm';
+import type { DataSource, EntityManager } from 'typeorm';
 import {
   evaluateReplayStaticCatalog,
   type PreviewAssignment,
@@ -22,7 +23,18 @@ import {
   type PreviewOperationAggregate,
 } from './replay-update-reset-preview.js';
 
+export interface EventDecision {
+  id: string;
+  eventId: string;
+  packageId: string | null;
+  rateAssignmentId: string | null;
+  amountToman: string;
+  bytes: string;
+}
+class ReviewConflict extends Error {}
 export interface ShadowFilter {
+  grouped?: boolean;
+  search?: string | undefined;
   from?: string | undefined;
   to?: string | undefined;
   blocked?: boolean;
@@ -55,6 +67,7 @@ export class PostgresShadowReader {
     private readonly timeZone: string = 'Asia/Tehran',
     private readonly correlationWindowSeconds: number = 600,
     private readonly weekStart: ReportWeekStart = 'SATURDAY',
+    private readonly snapshots?: ReviewSnapshots,
   ) {
     if (
       !Number.isInteger(correlationWindowSeconds) ||
@@ -411,26 +424,100 @@ export class PostgresShadowReader {
       await tx.query(
         "SELECT pg_advisory_xact_lock(hashtextextended('fair-shadow-review',0))",
       );
-      const existing = await tx.query<
-        {
-          eventIds: string[];
-          packageId: string | null;
-          rateAssignmentId: string | null;
-        }[]
-      >(
-        `SELECT r.rate_assignment_id::text AS "rateAssignmentId",r.package_id::text AS "packageId", array_agg(e.event_id::text) AS "eventIds"
+      return this.writeReview(tx, id, ids, packageId, rateAssignmentId);
+    });
+  }
+
+  async decideEvents(items: EventDecision[]) {
+    if (
+      !items.length ||
+      items.length > 100 ||
+      new Set(items.map((x) => x.eventId)).size !== items.length ||
+      new Set(items.map((x) => x.id)).size !== items.length
+    )
+      return false;
+    try {
+      return await this.db.transaction(async (tx) => {
+        await tx.query(
+          "SELECT pg_advisory_xact_lock(hashtextextended('fair-shadow-review',0))",
+        );
+        for (const item of items) {
+          if (
+            (item.packageId && item.rateAssignmentId) ||
+            !(await this.writeReview(
+              tx,
+              item.id,
+              [item.eventId],
+              item.packageId,
+              item.rateAssignmentId,
+              item,
+            ))
+          )
+            throw new ReviewConflict();
+        }
+        return true;
+      });
+    } catch (error) {
+      if (error instanceof ReviewConflict) return false;
+      throw error;
+    }
+  }
+
+  async currentAccounts(ids: string[], refresh: boolean) {
+    if (!this.snapshots) return [];
+    const rows = await this.db.query<{ account: string }[]>(
+      `SELECT DISTINCT e.external_user_id::text AS account
+    FROM pasarguard_events e WHERE e.source_instance_id='primary' AND e.id=ANY($1::bigint[])
+    AND NOT EXISTS (SELECT FROM fair_shadow_review_events v WHERE v.event_id=e.id)
+    AND (EXISTS (SELECT FROM fair_shadow_items i WHERE i.event_id=e.id AND i.reason_code NOT IN ('RENEWAL_EVIDENCE','UNCHANGED_OR_DECREASED'))
+    OR EXISTS (SELECT FROM fair_shadow_late_events l WHERE l.event_id=e.id))`,
+      [ids],
+    );
+    return this.snapshots
+      .read(
+        rows.map((r) => r.account),
+        refresh,
+      )
+      .catch(() => []);
+  }
+
+  private async writeReview(
+    tx: EntityManager,
+    id: string,
+    ids: string[],
+    packageId: string | null,
+    rateAssignmentId: string | null,
+    expected?: EventDecision,
+  ) {
+    const matches = (actual: { amount: string; bytes: string }) =>
+      !expected ||
+      (actual.amount === expected.amountToman &&
+        actual.bytes === expected.bytes);
+    const existing = await tx.query<
+      {
+        eventIds: string[];
+        amount: string;
+        bytes: string;
+        packageId: string | null;
+        rateAssignmentId: string | null;
+      }[]
+    >(
+      `SELECT r.amount_toman::text AS amount,r.package_bytes::text AS bytes,r.rate_assignment_id::text AS "rateAssignmentId",r.package_id::text AS "packageId", array_agg(e.event_id::text) AS "eventIds"
          FROM fair_shadow_reviews r JOIN fair_shadow_review_events e ON e.review_id=r.id
          WHERE r.id=$1 GROUP BY r.id`,
-        [id],
+      [id],
+    );
+    if (existing[0])
+      return (
+        matches(existing[0]) &&
+        existing[0].packageId === packageId &&
+        existing[0].rateAssignmentId === rateAssignmentId &&
+        JSON.stringify(existing[0].eventIds.sort()) === JSON.stringify(ids)
       );
-      if (existing[0])
-        return (
-          existing[0].packageId === packageId &&
-          existing[0].rateAssignmentId === rateAssignmentId &&
-          JSON.stringify(existing[0].eventIds.sort()) === JSON.stringify(ids)
-        );
-      const [result] = await tx.query<{ id: string }[]>(
-        `WITH eligible AS (
+    const [result] = await tx.query<
+      { id: string; amount: string; bytes: string }[]
+    >(
+      `WITH eligible AS (
            SELECT day_id,event_id,source_instance_id FROM fair_shadow_items WHERE reason_code IS NOT NULL AND reason_code NOT IN ('RENEWAL_EVIDENCE','UNCHANGED_OR_DECREASED')
            UNION ALL SELECT day_id,event_id,source_instance_id FROM fair_shadow_late_events
          ), chosen AS (
@@ -450,17 +537,17 @@ export class PostgresShadowReader {
            CASE WHEN $4::bigint IS NOT NULL THEN tariff.rate END
          FROM chosen c JOIN fair_shadow_days d ON d.id=c.day_id ${reviewRate} LEFT JOIN fair_atomic_packages p ON p.id=$3 AND p.source_instance_id=c.source
          WHERE ($3::bigint IS NULL OR p.id IS NOT NULL)
-           AND ($4::bigint IS NULL OR (tariff.id=$4 AND c.bytes>0 AND ceil(c.bytes::numeric*tariff.rate/1073741824)<=9223372036854775807)) RETURNING fair_shadow_reviews.id`,
-        [id, ids, packageId, rateAssignmentId],
-      );
-      if (!result) return false;
-      await tx.query(
-        `INSERT INTO fair_shadow_review_events(review_id,event_id)
+           AND ($4::bigint IS NULL OR (tariff.id=$4 AND c.bytes>0 AND ceil(c.bytes::numeric*tariff.rate/1073741824)<=9223372036854775807)) RETURNING fair_shadow_reviews.id,amount_toman::text AS amount,package_bytes::text AS bytes`,
+      [id, ids, packageId, rateAssignmentId],
+    );
+    if (!result) return false;
+    if (!matches(result)) throw new ReviewConflict();
+    await tx.query(
+      `INSERT INTO fair_shadow_review_events(review_id,event_id)
         SELECT $1,unnest($2::bigint[])`,
-        [id, ids],
-      );
-      return true;
-    });
+      [id, ids],
+    );
+    return true;
   }
 
   async liveReport(q: {
@@ -712,6 +799,7 @@ ORDER BY r.day DESC,r.day_id DESC LIMIT $5 OFFSET $6`,
   async ambiguities(filter: ShadowFilter) {
     const rows = await this.db.query<
       {
+        groupNo: number;
         eventId: string;
         accountId: string;
         accountName: string | null;
@@ -728,7 +816,7 @@ ORDER BY r.day DESC,r.day_id DESC LIMIT $5 OFFSET $6`,
         detectedAt: Date;
       }[]
     >(
-      `WITH cases AS (
+      `WITH evidence AS (
          SELECT i.day_id,i.event_id,i.reason_code,i.source_instance_id,i.billing_admin_id,
            i.local_day,i.data_limit_bytes,i.duration_days,i.source_enqueued_at,
            i.recorded_at AS detected_at
@@ -741,8 +829,21 @@ ORDER BY r.day DESC,r.day_id DESC LIMIT $5 OFFSET $6`,
              THEN (e.on_hold_expire_duration_seconds / 86400)::integer ELSE NULL END,
            e.source_enqueued_at,l.discovered_at
          FROM fair_shadow_late_events l JOIN pasarguard_events e ON e.id=l.event_id
+       ), filtered AS (
+         SELECT c.*, e.external_user_id, max(c.detected_at) OVER(PARTITION BY c.day_id,e.external_user_id) AS newest
+         FROM evidence c JOIN pasarguard_events e ON e.id=c.event_id
+       WHERE NOT EXISTS (SELECT FROM fair_shadow_review_events v WHERE v.event_id=c.event_id)
+         AND ($1::text IS NULL OR c.source_instance_id=$1)
+         AND ($2::bigint IS NULL OR c.billing_admin_id=$2)
+         AND ($3::text IS NULL OR c.reason_code=$3)
+         AND ($4::text IS NULL OR c.local_day=$4) AND ($7::text IS NULL OR c.local_day>=$7) AND ($8::text IS NULL OR c.local_day<=$8)
+ AND ($9::text IS NULL OR strpos(lower(e.username),lower($9))>0)
+       ), numbered AS (
+         SELECT f.*, ${filter.grouped ? 'dense_rank() OVER(ORDER BY newest DESC,day_id DESC,external_user_id)' : 'row_number() OVER(ORDER BY detected_at DESC,event_id DESC)'} AS group_no FROM filtered f
+       ), cases AS (
+         SELECT * FROM numbered WHERE group_no>$5::bigint AND group_no<=$5::bigint+$6::bigint
        )
-       SELECT c.event_id::text AS "eventId", e.external_user_id::text AS "accountId",
+       SELECT c.group_no::int AS "groupNo",c.event_id::text AS "eventId", e.external_user_id::text AS "accountId",
          tariff.id::text AS "rateAssignmentId",tariff.rate::text AS "rateTomanPerGib",e.username AS "accountName",e.billing_admin_username AS "ownerName",
          e.actor_admin_username AS "actorName",e.action,c.reason_code AS code,
          CASE WHEN c.reason_code='AMBIGUOUS_CORRELATION' AND e.action IN ('user_updated','data_usage_reset') THEN (
@@ -766,27 +867,26 @@ ORDER BY r.day DESC,r.day_id DESC LIMIT $5 OFFSET $6`,
            THEN (e.on_hold_expire_duration_seconds / 86400)::integer END) AS "durationDays",c.source_enqueued_at AS "sourceTimestamp",
          c.detected_at AS "detectedAt"
        FROM cases c JOIN fair_shadow_days d ON d.id=c.day_id ${reviewRate} LEFT JOIN pasarguard_events e ON e.id=c.event_id
-       WHERE NOT EXISTS (SELECT FROM fair_shadow_review_events v WHERE v.event_id=c.event_id)
-         AND ($1::text IS NULL OR c.source_instance_id=$1)
-         AND ($2::bigint IS NULL OR c.billing_admin_id=$2)
-         AND ($3::text IS NULL OR c.reason_code=$3)
-         AND ($4::text IS NULL OR c.local_day=$4) AND ($7::text IS NULL OR c.local_day>=$7) AND ($8::text IS NULL OR c.local_day<=$8)
-       ORDER BY c.detected_at DESC,c.event_id DESC LIMIT $5 OFFSET $6`,
+       ORDER BY c.group_no,c.detected_at DESC,c.event_id DESC`,
       [
         filter.source,
         filter.admin,
         filter.reason,
         filter.date,
-        filter.limit + 1,
         filter.offset,
+        filter.limit + 1,
         filter.from ?? null,
         filter.to ?? null,
+        filter.search || null,
       ],
     );
+    const end = filter.offset + filter.limit;
+    const visible = rows.flatMap(({ groupNo, ...row }) =>
+      groupNo <= end ? [row] : [],
+    );
     return {
-      rows: rows.slice(0, filter.limit),
-      nextOffset:
-        rows.length > filter.limit ? filter.offset + filter.limit : null,
+      rows: visible,
+      nextOffset: rows.length > visible.length ? end : null,
     };
   }
 }

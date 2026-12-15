@@ -108,3 +108,7 @@ Legacy Pasarjew analysis showed:
 - silent previous-state ambiguity existed in legacy processing.
 
 These findings motivate, but do not override, the explicit rules in `DOMAIN_RULES.md`.
+
+### Open review status
+
+The owner panel posts up to ten open primary event IDs to `operations/accounting/review-status`. The API resolves account IDs locally and reuses the configured read-only directory for a batched GET `/api/users` with repeated `ids`. The process caches projected status, traffic, expiry and timestamps for 60 seconds (maximum 500 accounts). Manual refresh bypasses the cache. Missing users or upstream failure leave status unavailable. The snapshot is informational only and never feeds pricing, closing or Telegram.

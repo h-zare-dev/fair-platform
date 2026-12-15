@@ -884,6 +884,47 @@ export async function createOwnerApi(
       input(z.object({}).strict(), req.query);
       return shadow.replayUpdateResetPreview();
     }
+    @Post('operations/accounting/review-status') async reviewStatus(
+      @Req() req: FastifyRequest,
+    ) {
+      csrf(req);
+      await requireOwner(req);
+      if (!shadow) throw new HttpException('Unavailable', 503);
+      const q = input(
+        z
+          .object({
+            eventIds: z.array(positive).min(1).max(10),
+            refresh: z.boolean().default(false),
+          })
+          .strict(),
+        req.body,
+      );
+      return shadow.currentAccounts(q.eventIds, q.refresh);
+    }
+    @Post('operations/accounting/review-batch') async reviewBatch(
+      @Req() req: FastifyRequest,
+    ) {
+      csrf(req);
+      await requireOwner(req);
+      if (!shadow) throw new HttpException('Unavailable', 503);
+      const item = z
+        .object({
+          id: z.string().uuid(),
+          eventId: positive,
+          packageId: positive.nullable(),
+          rateAssignmentId: positive.nullable(),
+          amountToman: decimal,
+          bytes: decimal,
+        })
+        .strict();
+      const q = input(
+        z.object({ items: z.array(item).min(1).max(100) }).strict(),
+        req.body,
+      );
+      if (!(await shadow.decideEvents(q.items)))
+        throw new HttpException('SHADOW_REVIEW_CONFLICT', 409);
+      return { saved: true };
+    }
     @Post('operations/accounting/review') async reviewShadow(
       @Req() req: FastifyRequest,
     ) {
@@ -1022,6 +1063,8 @@ export async function createOwnerApi(
       if (!shadow) throw new HttpException('Unavailable', 503);
       const q = input(
         shadowQuery.extend({
+          grouped: z.literal('1').optional(),
+          search: z.string().trim().max(100).optional(),
           from: shadowQuery.shape.date,
           to: shadowQuery.shape.date,
           blocked: z.literal('1').optional(),
@@ -1030,6 +1073,8 @@ export async function createOwnerApi(
         req.query,
       );
       return shadow.ambiguities({
+        grouped: q.grouped === '1',
+        search: q.search,
         source: q.source ?? null,
         admin: q.admin ?? null,
         reason: q.reason ?? null,

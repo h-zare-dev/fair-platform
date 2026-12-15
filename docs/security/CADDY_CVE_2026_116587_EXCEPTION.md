@@ -1,5 +1,18 @@
 # Temporary risk acceptance: Caddy / go-jose v3 / CVE-2026-116587
 
+## Owner renewal on 2026-12-15
+
+The Owner approved a three-month extension in PR #197. Both Trivy entries
+expire on **2027-03-15**. The source scan uses
+[the source policy](../../.github/security/staging-source-temporary-exceptions.yaml)
+and the Caddy image scan uses
+[the Caddy policy](../../.github/security/caddy-go-jose-v3-temporary-exception.yaml).
+Only CVE-2026-116587 for go-jose/v3 v3.0.5 is covered. The HIGH risk remains.
+No other scan or deployment approval changes. Review earlier if a compatible
+fix appears. Remove both entries after verification. Do not renew automatically.
+
+## Historical decisions and original deadlines
+
 **2026-11-19 update:** The earlier PR #55/Lab-only scope below is historical.
 The Owner has delegated a fresh [current synthetic-Staging-only image and
 advisory disposition](STAGING_IMAGE_AND_ADVISORY_DECISION_2026-11-19.md);

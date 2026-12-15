@@ -5,7 +5,7 @@ vulnerabilities:
   - id: CVE-2026-116587
     purls:
       - pkg:golang/github.com/go-jose/go-jose/v3@v3.0.5
-    expired_at: 2026-12-15
+    expired_at: 2027-03-15
     statement: >-
       Existing Owner-approved Caddy build-time transitive go-jose/v3
       exception. See docs/security/CADDY_CVE_2026_116587_EXCEPTION.md.

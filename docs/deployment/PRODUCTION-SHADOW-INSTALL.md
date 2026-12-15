@@ -2,6 +2,8 @@
 
 The Owner controls adoption. [CI](../../.github/workflows/ci.yml) publishes four runtime images and a deployment bundle to GHCR following the verified merge and image checks. No host automatically adopts a release. SHADOW statements and actual Telegram messages can coexist. This does not authorize financial settlement.
 
+For new PostgreSQL builds, the pinned base uses signed Alpine updates with minimum versions for krb5-libs and libxslt. PR checks verify package availability in a disposable container. Protected publication still requires image scans. The approved recipe-only transition retains the installed PostgreSQL image and volume during an app update. It does not patch the running database container or authorize combined schema changes.
+
 | Channel | Publication |
 | --- | --- |
 | `dev` | Eligible development tip |

@@ -77,6 +77,12 @@ jobs:
           python3 -m unittest discover -s tests/release -p test_registry_cleanup.py
           python3 -m unittest discover -s tests/release -p test_telegram_release_guards.py
 
+      - name: Verify PostgreSQL Alpine package availability before merge
+        if: github.event_name == 'pull_request'
+        run: |
+          base=$(awk '/^FROM postgres:/ {print $2}' docker/Dockerfile.postgres)
+          docker run --rm --entrypoint apk "$base" add --no-cache 'krb5-libs>=1.22.3-r0' 'libxslt>=1.1.43-r4'
+
       - name: Build
         run: pnpm build
 

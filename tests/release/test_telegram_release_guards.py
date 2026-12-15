@@ -195,12 +195,22 @@ class TelegramReleaseGuards(unittest.TestCase):
     def test_reviewed_postgres_os_recipe_refresh_is_app_only(self):
         path = 'docker/Dockerfile.postgres'
         old_hash = '0262e7af28043bc61fefc1c59f626992703be58f'
-        new_hash = '1a5ad0e83f4114e79de1588851ab8eb6e7802cae'
+        prior_hash = '1a5ad0e83f4114e79de1588851ab8eb6e7802cae'
+        new_hash = '2cec4fae2194e8410738e96479c7328ac348568f'
         content = (ROOT / path).read_bytes()
         self.assertEqual(hashlib.sha1(b'blob ' + str(len(content)).encode()
                                       + b'\0' + content).hexdigest(), new_hash)
         before = {**self.after, path: old_hash}
         after = {**self.after, path: new_hash}
+        prior = {**self.after, path: prior_hash}
+        self.assertEqual(self.check(before=prior, after=after), 'none')
+        self.assertEqual(self.check(before=before, after=prior), 'none')
+        with self.assertRaisesRegex(ValueError, 'SCHEMA_OR_POSTGRES_CHANGED'):
+            self.check(before=after, after=prior)
+        with self.assertRaisesRegex(ValueError, 'SCHEMA_OR_POSTGRES_CHANGED'):
+            self.check(before=prior, after={**after, PREFIX + 'database.ts': '0' * 40})
+        self.assertIn(b"'krb5-libs>=1.22.3-r0'", content)
+        self.assertIn(b"'libxslt>=1.1.43-r4'", content)
         self.assertEqual(self.check(before=before, after=after), 'none')
         with self.assertRaisesRegex(ValueError, 'SCHEMA_OR_POSTGRES_CHANGED'):
             self.check(before=before, after={**after, path: '0' * 40})

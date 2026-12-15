@@ -65,10 +65,14 @@ def verify(candidate, previous, old_sha, migration_mode=False):
     # images only. Production pin-update.py retains the installed PG digest;
     # upgrade.sh checks the existing container and volume before/after startup.
     # No other PostgreSQL recipe change or simultaneous schema change is allowed.
-    postgres_os_refresh = changes == {
-        'docker/Dockerfile.postgres': ('0262e7af28043bc61fefc1c59f626992703be58f',
-                                       '1a5ad0e83f4114e79de1588851ab8eb6e7802cae'),
-    }
+    postgres_os_refresh = changes in (
+        {'docker/Dockerfile.postgres': ('0262e7af28043bc61fefc1c59f626992703be58f',
+                                        '1a5ad0e83f4114e79de1588851ab8eb6e7802cae')},
+        {'docker/Dockerfile.postgres': ('1a5ad0e83f4114e79de1588851ab8eb6e7802cae',
+                                        '2cec4fae2194e8410738e96479c7328ac348568f')},
+        {'docker/Dockerfile.postgres': ('0262e7af28043bc61fefc1c59f626992703be58f',
+                                        '2cec4fae2194e8410738e96479c7328ac348568f')},
+    )
     # Exact reviewed follow-up: extend only the Telegram outbox constraints.
     # Require the preceding Telegram schema and pinned runtime to be installed.
     message_upgrade = (

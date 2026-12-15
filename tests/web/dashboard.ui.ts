@@ -620,7 +620,9 @@ test('saved archive selection cannot change live reports, dashboard or settings'
     await page.goto('/settings/' + section);
     const header = page.locator('.prefs-header');
     await expect(header.getByRole('heading', { level: 1 })).toBeVisible();
-    await expect(header.getByText(/تقویم فیلترها/)).toBeVisible();
+    await expect(
+      header.locator('.prefs-meta').getByText(/تقویم فیلترها/),
+    ).toBeVisible();
     await expect(header.locator('.prefs-guide')).not.toHaveAttribute(
       'open',
       '',

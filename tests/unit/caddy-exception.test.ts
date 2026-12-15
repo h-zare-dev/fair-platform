@@ -15,7 +15,7 @@ describe('Caddy temporary security exception', () => {
     expect(policy).toContain('id: CVE-2026-116587');
     expect(purlCount).toBe(1);
     expect(policy).toContain(acceptedPurl);
-    expect(policy).toContain('expired_at: 2026-12-15');
+    expect(policy).toContain('expired_at: 2027-03-15');
     expect(policy).not.toMatch(/not_affected/);
   });
 
@@ -34,6 +34,7 @@ describe('Caddy temporary security exception', () => {
     const sourcePolicy = readFileSync(sourcePath, 'utf8');
     expect(sourcePolicy).toContain('id: CVE-2026-116587');
     expect(sourcePolicy).toContain(acceptedPurl);
+    expect(sourcePolicy).toContain('expired_at: 2027-03-15');
     expect(sourcePolicy).toContain('id: CVE-2026-112366');
     expect(sourcePolicy).toContain('pkg:npm/picomatch@4.0.7');
     expect(sourcePolicy).toContain('expired_at: 2026-12-02');

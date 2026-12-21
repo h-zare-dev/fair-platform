@@ -26,7 +26,8 @@ export class TelegramBotClient {
   }
 
   private async request(
-    method: 'getMe' | 'sendMessage',
+    method:
+      'getMe' | 'sendMessage' | 'sendPhoto' | 'sendDocument' | 'sendMediaGroup',
     payload?: object,
   ): Promise<Record<string, unknown>> {
     if (!this.tokenFile)
@@ -46,8 +47,12 @@ export class TelegramBotClient {
         {
           method: 'POST',
           redirect: 'error',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload ?? {}),
+          ...(payload instanceof FormData
+            ? { body: payload }
+            : {
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload ?? {}),
+              }),
           signal: AbortSignal.timeout(20000),
         },
       );
@@ -94,6 +99,42 @@ export class TelegramBotClient {
     if (typeof value.id !== 'number' || typeof value.username !== 'string')
       throw new TelegramTransportError('TELEGRAM_BOT_ID_INVALID', false);
     return { id: String(value.id), username: value.username };
+  }
+
+  async sendDetails(
+    chatId: string,
+    messageId: string,
+    files: Blob[],
+  ): Promise<void> {
+    const form = new FormData();
+    form.set('chat_id', chatId);
+    form.set(
+      'reply_parameters',
+      JSON.stringify({
+        message_id: Number(messageId),
+        allow_sending_without_reply: false,
+      }),
+    );
+    const first = files[0];
+    if (!first || files.length > 4)
+      throw new TelegramTransportError('DETAIL_COUNT_INVALID', false);
+    if (files.length === 1) {
+      const pdf = first.type === 'application/pdf';
+      form.set(
+        pdf ? 'document' : 'photo',
+        first,
+        pdf ? 'statement.pdf' : 'statement.png',
+      );
+      await this.request(pdf ? 'sendDocument' : 'sendPhoto', form);
+      return;
+    }
+    const media = files.map((file, index) => {
+      const name = 'page' + String(index + 1);
+      form.set(name, file, name + '.png');
+      return { type: 'photo', media: 'attach://' + name };
+    });
+    form.set('media', JSON.stringify(media));
+    await this.request('sendMediaGroup', form);
   }
 
   async send(

@@ -202,6 +202,19 @@ describe('FP-004 atomic catalog: forward migration, immutable history and confli
   });
 
   it('permits different duration shapes, rejects same-shape and PER_GIB overlaps, and protects starts', async () => {
+    // The database rejects changes to periods ending today or earlier in Tehran.
+    const yearPart = new Intl.DateTimeFormat('en-US-u-ca-persian-nu-latn', {
+      timeZone: 'Asia/Tehran',
+      year: 'numeric',
+    })
+      .formatToParts(new Date())
+      .find((part) => part.type === 'year');
+    const year = Number(yearPart?.value) + 1;
+    const windowInput = {
+      ...input,
+      startDate: `${year}-09-10`,
+      endDate: `${year}-09-30`,
+    };
     await catalog.createGroup({ sourceInstanceId: s, name: 'A' });
     const first = await catalog.createPackage(pkgInput);
     const sameShape = await catalog.createPackage({
@@ -214,13 +227,13 @@ describe('FP-004 atomic catalog: forward migration, immutable history and confli
       name: '60 days',
       durationDays: 60,
     });
-    const a = await catalog.assign({ ...input, packageId: first.id });
-    await catalog.assign({ ...input, packageId: differentDuration.id });
+    const a = await catalog.assign({ ...windowInput, packageId: first.id });
+    await catalog.assign({ ...windowInput, packageId: differentDuration.id });
     await expect(
-      catalog.assign({ ...input, packageId: sameShape.id }),
+      catalog.assign({ ...windowInput, packageId: sameShape.id }),
     ).rejects.toThrow('TARIFF_ASSIGNMENT_CONFLICT');
     await expect(
-      catalog.assign({ ...input, rateTomanPerGiB: '1000' }),
+      catalog.assign({ ...windowInput, rateTomanPerGiB: '1000' }),
     ).rejects.toThrow('TARIFF_ASSIGNMENT_CONFLICT');
     await expect(
       db.query(
@@ -232,13 +245,13 @@ describe('FP-004 atomic catalog: forward migration, immutable history and confli
       catalog.changeEnd({
         sourceInstanceId: s,
         assignmentId: a.id,
-        endDate: '1405-09-05',
+        endDate: `${year}-09-05`,
       }),
     ).rejects.toThrow('INVALID_DATE_WINDOW');
     await catalog.changeEnd({
       sourceInstanceId: s,
       assignmentId: a.id,
-      endDate: '1405-09-29',
+      endDate: `${year}-09-29`,
     });
     const next = await catalog.copyPackage({
       sourceInstanceId: s,
@@ -248,19 +261,19 @@ describe('FP-004 atomic catalog: forward migration, immutable history and confli
     });
     await expect(
       catalog.assign({
-        ...input,
+        ...windowInput,
         packageId: next.id,
-        startDate: '1405-09-29',
+        startDate: `${year}-09-29`,
         endDate: null,
       }),
     ).rejects.toThrow('TARIFF_ASSIGNMENT_CONFLICT');
     const future = await catalog.assign({
-      ...input,
+      ...windowInput,
       packageId: next.id,
-      startDate: '1405-09-30',
+      startDate: `${year}-09-30`,
       endDate: null,
     });
-    expect(future.startDate).toBe('1405-09-30');
+    expect(future.startDate).toBe(`${year}-09-30`);
   });
 
   it('returns the configured server timezone, without changing existing assignment zones', async () => {

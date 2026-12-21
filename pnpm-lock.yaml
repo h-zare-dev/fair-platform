@@ -187,8 +187,8 @@ importers:
         specifier: ^1.65.2
         version: 1.65.2
       '@testcontainers/postgresql':
-        specifier: ^12.2.2
-        version: 12.2.2
+        specifier: ^12.2.3
+        version: 12.2.3
       '@types/node':
         specifier: ^24.13.6
         version: 24.19.0
@@ -1152,8 +1152,8 @@ packages:
   '@swc/helpers@0.5.24':
     resolution: {integrity: sha512-6tcXo4kA8HgGO7AVmawB57RYi/piBPYVHVcO6dXjX+SZw8GoHmi262sp4v2Ha2kNP9Cx84qei27yT+fjS1lxgg==}
 
-  '@testcontainers/postgresql@12.2.2':
-    resolution: {integrity: sha512-ePhFeUswU6aHJ1HETznfnVKuR0KYtGkMfqE1DTltgSt21WokXFby/I+c7g/fPXSE9sfxfE+GtyoUeohejpVcSA==}
+  '@testcontainers/postgresql@12.2.3':
+    resolution: {integrity: sha512-Tv1Vu9zK5oagQ9oszzS2qrsNsdmNvPoyVWGbe95U3bqw8aM+hRW86k9nn00JOQi2dZ/BjRC4NoFW774kLLWgWg==}
 
   '@tokenizer/inflate@0.6.0':
     resolution: {integrity: sha512-+0RDxhBkyT9xMnGdJAwmats9yxRLR8ypJrQgrnLqOu4Gv/aHlnxYgdGVy2QTwvBl6IF/w2Hr+ZNirH+iMUbVZA==}
@@ -3163,7 +3163,7 @@ snapshots:
 
   '@swc/helpers@0.5.24': {}
 
-  '@testcontainers/postgresql@12.2.2':
+  '@testcontainers/postgresql@12.2.3':
     dependencies:
       testcontainers: 12.2.3
     transitivePeerDependencies:

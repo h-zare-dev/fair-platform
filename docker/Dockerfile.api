@@ -4,9 +4,12 @@ RUN npm install --global pnpm@12.6.0
 COPY . .
 RUN pnpm install --frozen-lockfile && pnpm --filter @fair-platform/pasarguard --filter @fair-platform/pricing --filter @fair-platform/calendar --filter @fair-platform/api build
 RUN pnpm --filter @fair-platform/api deploy --legacy --prod /out
+RUN apk add --no-cache gcc musl-dev pkgconf pango-dev cairo-dev && gcc -O2 -Wall -Wextra -o /tmp/fair-statement docker/statement.c $(pkg-config --cflags --libs pangocairo)
 
 FROM node:24.22.3-alpine3.24@sha256:116b800c3754b440ee0aa3ed2f20f5bf3d99a554bfd9adeea09ea8017f6e85f5 AS runtime
 RUN apk upgrade --no-cache
+RUN apk add --no-cache pango cairo font-dejavu
+COPY --from=build /tmp/fair-statement /usr/local/bin/fair-statement
 LABEL io.fair-platform.owner-origin-configurable="true"
 ENV NODE_ENV=production
 WORKDIR /app

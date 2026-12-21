@@ -1,7 +1,12 @@
+import type {
+  ReportPeriod,
+  ReportWeekStart,
+} from '../application/shadow-report-periods.js';
 import type { DataSource } from 'typeorm';
 import { localJalaliDate } from '@fair-platform/calendar';
 import {
   dashboardStart,
+  dashboardPeriods,
   type DashboardRange,
 } from '../application/dashboard-range.js';
 
@@ -21,6 +26,32 @@ WHERE source_instance_id='primary' AND local_day<$1`,
   if (!latest?.day) return null;
   const to = latest.day,
     from = dashboardStart(to, range);
+  return { from, to, rows: await readSales(db, from, to) };
+}
+
+export async function readPeriodDashboard(
+  db: DataSource,
+  zone: string,
+  period: ReportPeriod,
+  offset: number,
+  weekStart: ReportWeekStart,
+  now = new Date(),
+) {
+  const bounds = dashboardPeriods(
+    localJalaliDate(now, zone),
+    period,
+    offset,
+    weekStart,
+  );
+  const load = (days: string[]) =>
+    days.length ? readSales(db, days[0]!, days.at(-1)!) : Promise.resolve([]);
+  const [rows, comparison] = await Promise.all([
+    load(bounds.days),
+    load(bounds.comparisonDays),
+  ]);
+  return { ...bounds, rows, comparison };
+}
+async function readSales(db: DataSource, from: string, to: string) {
   const rows = await db.query<
     {
       day: string | null;
@@ -66,7 +97,7 @@ FROM days d LEFT JOIN entries i ON i.day_id=d.id GROUP BY GROUPING SETS ((d.loca
     [from, to],
   );
   // Return one entry per day and one per administrator, never their Cartesian product.
-  return { from, to, rows };
+  return rows;
 }
 
 export async function readBadges(db: DataSource) {

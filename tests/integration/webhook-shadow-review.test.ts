@@ -1,4 +1,7 @@
-import { readDashboard } from '../../apps/api/dist/owner/infrastructure/dashboard.js';
+import {
+  readDashboard,
+  readPeriodDashboard,
+} from '../../apps/api/dist/owner/infrastructure/dashboard.js';
 import { expect, it } from 'vitest';
 import { startPostgres } from '../helpers/postgres.js';
 import { createOwnerDataSource } from '../../apps/api/dist/owner/infrastructure/database.js';
@@ -114,6 +117,19 @@ it.each([false, true])(
         expect(
           (await reader.dayReports(filter)).map((r) => r.amountToman).sort(),
         ).toEqual(['0', '0', '200000']);
+        const yesterday = await readPeriodDashboard(
+          db,
+          'Asia/Tehran',
+          'day',
+          1,
+          'SATURDAY',
+          new Date('2026-11-21T21:00:00Z'),
+        );
+        expect(yesterday.days).toEqual(['1405-08-30']);
+        expect(yesterday.rows.find((r) => r.admin === null)?.amount).toBe('0');
+        expect(yesterday.comparison.find((r) => r.admin === null)?.amount).toBe(
+          '200000',
+        );
         return;
       }
       const key = crypto.randomUUID();

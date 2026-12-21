@@ -1,5 +1,5 @@
 import type { ReviewSnapshots } from './review-snapshots.js';
-import { readDashboard, readBadges } from './dashboard.js';
+import { readDashboard, readBadges, readPeriodDashboard } from './dashboard.js';
 import type { DashboardRange } from '../application/dashboard-range.js';
 import { localJalaliDate } from '@fair-platform/calendar';
 import {
@@ -77,6 +77,15 @@ export class PostgresShadowReader {
       throw new RangeError('INVALID_CORRELATION_WINDOW');
   }
 
+  periodDashboard(period: ReportPeriod, offset: number) {
+    return readPeriodDashboard(
+      this.db,
+      this.timeZone,
+      period,
+      offset,
+      this.weekStart,
+    );
+  }
   dashboard(range: DashboardRange) {
     return readDashboard(this.db, this.timeZone, range);
   }

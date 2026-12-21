@@ -870,3 +870,81 @@ tr[data-selected='true'] {
     padding: 0;
   }
 }
+
+.v-home .v-period button {
+  font-size: 0.8rem;
+  padding: 8px 12px;
+}
+.v-home .v-period-status {
+  border-radius: 8px;
+  padding: 5px 10px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  color: var(--ink);
+}
+.v-coverage {
+  display: flex;
+  gap: 6px 20px;
+  flex-wrap: wrap;
+  color: var(--muted);
+  font-size: 0.81rem;
+}
+.v-average {
+  display: block;
+  margin-top: 8px;
+}
+.v-change {
+  display: inline-block;
+  margin-inline-start: 6px;
+  font-size: 0.81rem;
+  white-space: nowrap;
+  direction: ltr;
+}
+.v-change[data-direction='up'] {
+  color: var(--accent-ink);
+}
+.v-change[data-direction='down'] {
+  color: var(--danger-ink);
+}
+.v-compare {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  cursor: pointer;
+}
+.v-compare input {
+  width: 16px;
+  min-height: 16px;
+  height: 16px;
+  accent-color: var(--accent);
+  margin: 0;
+}
+.v-prior {
+  color: var(--muted);
+  font-size: 0.84rem;
+  margin-block: 6px;
+}
+@media (max-width: 570px) {
+  .v-home .v-period {
+    gap: 6px;
+  }
+  .v-home .v-period label {
+    padding-inline: 6px;
+    flex: 1;
+  }
+  .v-home .v-period select {
+    min-width: 0;
+    width: 100%;
+    padding-inline: 3px;
+  }
+  .v-home .v-period label svg {
+    display: none;
+  }
+  .v-home .v-period button {
+    padding-inline: 7px;
+    font-size: 0.74rem;
+  }
+  .v-home .v-period span {
+    width: 100%;
+  }
+}

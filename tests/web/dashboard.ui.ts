@@ -96,7 +96,17 @@ test('protected login, synthetic dashboard, filters and logout on desktop/mobile
   await expect(
     page.locator('.stage[data-staging-billing-mode="no-live-billing"]'),
   ).toBeVisible();
-  await expect(page.getByLabel('بازه فروش')).toHaveValue('7');
+  const periodSelector = page.getByLabel('بازه فروش');
+  await expect(periodSelector).toHaveValue('week-0');
+  await expect(
+    page.getByRole('button', { name: 'دوره بعدی', exact: true }),
+  ).toBeDisabled();
+  await periodSelector.selectOption('month-2');
+  await page.getByRole('button', { name: 'دوره قبلی', exact: true }).click();
+  await expect(periodSelector).toHaveValue('month-3');
+  await page.getByRole('button', { name: 'دوره بعدی', exact: true }).click();
+  await expect(periodSelector).toHaveValue('month-2');
+  await periodSelector.selectOption('week-0');
   await expect(page.locator('#events')).toHaveCount(0);
   await showMenu(page);
   await page.locator('a[href="/events"]').click();

@@ -4,29 +4,131 @@ import { OwnerHeader } from './owner-header';
 import { endpoint, useBadges } from './badges';
 import { Icon } from './icon';
 import { formatGiB, formatInteger as fmt } from '../lib/traffic';
-import { sales, type SalesRow } from '../lib/sales';
-type Data = { from: string; to: string; rows: SalesRow[] };
-const ranges = {
-  '7': '۷ روز اخیر',
-  '30': '۳۰ روز اخیر',
-  '90': '۹۰ روز اخیر',
-  '6m': '۶ ماه اخیر',
+import {
+  growth,
+  summarizePeriod,
+  type PeriodData as Data,
+} from '../lib/dashboard-period';
+type Summary = ReturnType<typeof summarizePeriod>;
+const ranges: Record<string, string> = {
+  'day-0': 'امروز',
+  'day-1': 'دیروز',
+  'week-0': 'این هفته',
+  'week-1': 'هفته گذشته',
+  'week-2': 'دو هفته پیش',
+  'week-3': 'سه هفته پیش',
+  'month-0': 'این ماه',
+  'month-1': 'ماه گذشته',
+  'month-2': 'دو ماه پیش',
 };
+const months =
+  'فروردین اردیبهشت خرداد تیر مرداد شهریور مهر آبان آذر دی بهمن اسفند'.split(
+    ' ',
+  );
+const units: Record<string, string> = {
+  day: 'روز',
+  week: 'هفته',
+  month: 'ماه',
+};
+function Change({
+  value,
+  prior,
+}: {
+  value: bigint;
+  prior: bigint | undefined;
+}) {
+  const change = growth(value, prior);
+  if (!change)
+    return <small title="دورهٔ قبل ناقص است یا مبنای مثبت ندارد">—</small>;
+  const text =
+    change.percent === 0 && change.direction !== 'flat'
+      ? 'کمتر از ۰٫۱'
+      : change.percent.toLocaleString('fa-IR');
+  return (
+    <b className="v-change" data-direction={change.direction}>
+      {change.direction === 'up'
+        ? '↑'
+        : change.direction === 'down'
+          ? '↓'
+          : '='}{' '}
+      {text}٪
+    </b>
+  );
+}
 const date = (s: string) =>
   s.replaceAll('-', '/').replace(/\d/g, (d) => '۰۱۲۳۴۵۶۷۸۹'[Number(d)]);
 const ratio = (n: bigint, total: bigint) =>
   total ? Number((n * 10000n) / total) / 100 : 0;
-function Trend({ days }: { days: ReturnType<typeof sales>['days'] }) {
+function Trend({ data, summary }: { data: Data; summary: Summary }) {
   const [volume, set] = useState(false);
+  const [compare, toggle] = useState(false);
   const [index, focus] = useState<number | null>(null);
-  const current = days[index ?? days.length - 1] ?? days[days.length - 1];
-  const values = days.map((d) => (volume ? d.bytes : d.amount));
-  const top = values.reduce((a, b) => (a > b ? a : b), 1n);
-  const points = values.map((v, i) => [
-    values.length === 1 ? 300 : (i * 600) / (values.length - 1),
-    152 - ratio(v, top) * 1.38,
-  ]);
-  const path = 'M' + points.map((p) => p.join(',')).join(' L');
+  const field = volume ? 'bytes' : 'amount';
+  const format = (value: bigint | undefined) =>
+    value === undefined
+      ? 'بدون داده'
+      : volume
+        ? formatGiB(String(value))
+        : fmt(value) + ' تومان';
+  const series = (dates: string[], rows: Summary['current']['days']) =>
+    dates.map((day) => rows.find((d) => d.day === day)?.[field]);
+  const values = series(data.days, summary.current.days);
+  const prior = compare
+    ? series(data.comparisonDays, summary.previous.days)
+    : [];
+  const length = Math.max(values.length, prior.length);
+  const top = [...values, ...prior].reduce<bigint>(
+    (a, b) => (b !== undefined && b > a ? b : a),
+    1n,
+  );
+  const cursor = Math.min(
+    length - 1,
+    Math.max(0, index ?? data.days.indexOf(summary.current.days.at(-1)!.day)),
+  );
+  const x = (i: number) => (length === 1 ? 300 : (i * 600) / (length - 1));
+  const y = (v: bigint) => 152 - ratio(v, top) * 1.38;
+  function line(points: (bigint | undefined)[], past: boolean) {
+    const color = past ? 'var(--muted)' : 'currentColor';
+    const path = points
+      .map((v, i) =>
+        v === undefined
+          ? ''
+          : (points[i - 1] === undefined ? 'M' : 'L') + x(i) + ',' + y(v),
+      )
+      .join(' ');
+    return (
+      <g>
+        {!past && points.length > 1 && !points.includes(undefined) && (
+          <path d={path + ' V155 H0 Z'} fill="url(#tint)" />
+        )}
+        <path
+          d={path}
+          fill="none"
+          stroke={color}
+          strokeDasharray={past ? '6 5' : undefined}
+          strokeWidth={past ? 2 : 3}
+          vectorEffect="non-scaling-stroke"
+        />
+        {points.map((v, i) =>
+          v !== undefined &&
+          (length < 16 ||
+            i === cursor ||
+            points[i - 1] === undefined ||
+            points[i + 1] === undefined) ? (
+            <circle
+              key={i}
+              cx={x(i)}
+              cy={y(v)}
+              r={i === cursor ? 5 : 3}
+              fill="var(--surface)"
+              stroke={color}
+              strokeWidth="2"
+            />
+          ) : null,
+        )}
+      </g>
+    );
+  }
   return (
     <section className="v-box">
       <div className="v-head">
@@ -44,14 +146,36 @@ function Trend({ days }: { days: ReturnType<typeof sales>['days'] }) {
           ))}
         </div>
       </div>
-      <div className="v-read">
-        {date(current.day)} ·{' '}
-        <b>
-          {volume
-            ? formatGiB(String(current.bytes))
-            : fmt(current.amount) + ' تومان'}
-        </b>
+      <div className="v-read v-head">
+        <div>
+          {data.days[cursor] ? date(data.days[cursor]) : 'خارج از بازه'} ·{' '}
+          <b>{format(values[cursor])}</b>
+        </div>
+        <label className="v-compare">
+          <input
+            type="checkbox"
+            checked={compare}
+            disabled={!summary.previous.days.length}
+            onChange={(e) => {
+              toggle(e.target.checked);
+              focus(null);
+            }}
+          />
+          مقایسه با دوره قبل
+        </label>
       </div>
+      {compare && (
+        <div className="v-prior">
+          ┄ دوره قبل ·{' '}
+          {data.comparisonDays[cursor]
+            ? date(data.comparisonDays[cursor])
+            : 'خارج از بازه'}{' '}
+          · {format(prior[cursor])}{' '}
+          {values[cursor] !== undefined && (
+            <Change value={values[cursor]} prior={prior[cursor]} />
+          )}
+        </div>
+      )}
       <div
         dir="ltr"
         className="v-chart"
@@ -59,15 +183,17 @@ function Trend({ days }: { days: ReturnType<typeof sales>['days'] }) {
         onPointerMove={(e) => {
           const box = e.currentTarget.getBoundingClientRect();
           focus(
-            Math.round(
-              ((e.clientX - box.left) / box.width) * (days.length - 1),
-            ),
+            Math.round(((e.clientX - box.left) / box.width) * (length - 1)),
           );
         }}
       >
         <svg
           role="img"
-          aria-label="فروش روزهای ثبت‌شده"
+          aria-label={
+            compare
+              ? 'فروش این دوره و دوره قبل با خط‌چین'
+              : 'فروش روزهای ثبت‌شده'
+          }
           viewBox="0 0 600 160"
           preserveAspectRatio="none"
         >
@@ -85,32 +211,13 @@ function Trend({ days }: { days: ReturnType<typeof sales>['days'] }) {
               strokeDasharray="4 5"
             />
           ))}
-          <path d={path + ' V155 H0 Z'} fill="url(#tint)" />
-          <path
-            d={path}
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="3"
-            vectorEffect="non-scaling-stroke"
-          />
-          {points.map(([x, y], i) =>
-            days.length < 16 || days[i] === current ? (
-              <circle
-                key={i}
-                cx={x}
-                cy={y}
-                r={days[i] === current ? 5 : 3}
-                fill="var(--surface)"
-                stroke="currentColor"
-                strokeWidth="2"
-              />
-            ) : null,
-          )}
+          {compare && line(prior, true)}
+          {line(values, false)}
         </svg>
         <div className="v-head">
-          {days.map((d, i) =>
-            i % Math.ceil(days.length / 5) === 0 ? (
-              <small key={d.day}>{date(d.day.slice(5))}</small>
+          {data.days.map((d, i) =>
+            i % Math.ceil(length / 5) === 0 ? (
+              <small key={d}>{date(d.slice(5))}</small>
             ) : null,
           )}
         </div>
@@ -118,15 +225,20 @@ function Trend({ days }: { days: ReturnType<typeof sales>['days'] }) {
           aria-label="مرور روزهای نمودار"
           type="range"
           min="0"
-          max={days.length - 1}
-          value={index ?? days.length - 1}
+          max={length - 1}
+          disabled={length === 1}
+          value={cursor}
           onChange={(e) => focus(+e.target.value)}
         />
       </div>
     </section>
   );
 }
-function Charts({ data, s }: { data: Data; s: ReturnType<typeof sales> }) {
+function Charts({ data, summary }: { data: Data; summary: Summary }) {
+  const s = summary.current;
+  const previous = new Map(
+    summary.previous.managers.map((m) => [m.id, m.amount]),
+  );
   const [page, set] = useState(0);
 
   const parts = [
@@ -138,7 +250,7 @@ function Charts({ data, s }: { data: Data; s: ReturnType<typeof sales> }) {
   return (
     <>
       <div className="v-charts">
-        <Trend days={s.days} />
+        <Trend data={data} summary={summary} />
         <section className="v-box">
           <h2>درآمد به تفکیک نوع فروش</h2>
           <div className="v-donut">
@@ -201,6 +313,7 @@ function Charts({ data, s }: { data: Data; s: ReturnType<typeof sales> }) {
                   'رتبه',
                   'مدیر',
                   'درآمد (تومان) ↓',
+                  'تغییر درآمد',
                   'حجم تأییدشده',
                   'ابهام باز در بازه',
                   'جزئیات',
@@ -217,6 +330,14 @@ function Charts({ data, s }: { data: Data; s: ReturnType<typeof sales> }) {
                     <bdi>{m.name}</bdi>
                   </td>
                   <td>{fmt(m.amount)}</td>
+                  <td>
+                    <Change
+                      value={m.amount}
+                      prior={
+                        summary.comparable ? previous.get(m.id) : undefined
+                      }
+                    />
+                  </td>
                   <td>{formatGiB(String(m.bytes))}</td>
                   <td>
                     <b className={m.pending ? 'warning-count' : 'badge'}>
@@ -266,7 +387,10 @@ function Charts({ data, s }: { data: Data; s: ReturnType<typeof sales> }) {
   );
 }
 export function Overview() {
-  const [range, set] = useState('7');
+  const [range, set] = useState('week-0');
+  const [unit = 'week', back] = range.split('-');
+  const offset = Number(back);
+  const query = unit + '&offset=' + offset;
   const [retry, reload] = useState(0);
   const [result, save] = useState<{
     key: string;
@@ -277,7 +401,7 @@ export function Overview() {
   const key = range + '-' + retry;
   useEffect(() => {
     const abort = new AbortController();
-    void fetch(endpoint + range, { cache: 'no-store', signal: abort.signal })
+    void fetch(endpoint + query, { cache: 'no-store', signal: abort.signal })
       .then(async (r) => {
         if (r.status === 401) location.assign('/login');
         if (!r.ok) throw Error();
@@ -288,10 +412,27 @@ export function Overview() {
         if (!abort.signal.aborted) save({ key, error: true, data: null });
       });
     return () => abort.abort();
-  }, [range, key]);
+  }, [query, key]);
   const ready = result?.key === key;
   const data = ready ? result.data : null;
-  const totals = data ? sales(data.rows) : null;
+  const summary = data ? summarizePeriod(data) : null;
+  const totals = summary?.current.days.length ? summary.current : null;
+  const prior = summary?.comparable ? summary.previous : null;
+  const status =
+    data && summary
+      ? [
+          data.waiting ? 'امروز در انتظار محاسبه شبانه' : '',
+          !summary.complete ? 'پوشش روزها ناقص است' : '',
+          summary.pending
+            ? 'دارای ' + fmt(summary.pending) + ' ابهام در بازه'
+            : '',
+          !data.waiting && summary.complete && !summary.pending
+            ? 'محاسبه روزهای بازه انجام شده'
+            : '',
+        ]
+          .filter(Boolean)
+          .join(' · ')
+      : '';
   return (
     <>
       <OwnerHeader active="dashboard" counts={counts} />
@@ -303,6 +444,13 @@ export function Overview() {
           </div>
         </div>
         <div className="v-period">
+          <button
+            className="secondary"
+            disabled={offset >= 1200}
+            onClick={() => set(unit + '-' + (offset + 1))}
+          >
+            دوره قبلی
+          </button>
           <label>
             <Icon name="calendar" />
             <select
@@ -310,6 +458,11 @@ export function Overview() {
               value={range}
               onChange={(e) => set(e.target.value)}
             >
+              {!ranges[range] && (
+                <option value={range}>
+                  {fmt(offset)} {units[unit]} پیش
+                </option>
+              )}
               {Object.entries(ranges).map(([v, t]) => (
                 <option key={v} value={v}>
                   {t}
@@ -317,19 +470,62 @@ export function Overview() {
               ))}
             </select>
           </label>
+          <button
+            className="secondary"
+            disabled={offset === 0}
+            onClick={() => set(unit + '-' + (offset - 1))}
+          >
+            دوره بعدی
+          </button>
           {data && (
             <span>
-              از {date(data.from)} تا {date(data.to)} · آخرین روز ثبت‌شده
+              {unit === 'month' && (
+                <b>
+                  {months[Number(data.from.slice(5, 7)) - 1]}{' '}
+                  {date(data.from.slice(0, 4))} ·{' '}
+                </b>
+              )}
+              {date(data.from)}
+              {data.to !== data.from ? ' تا ' + date(data.to) : ''}
             </span>
           )}
+          {data && (
+            <small className="v-period-status" role="status">
+              {status}
+            </small>
+          )}
         </div>
+        {data && summary && totals && (
+          <div className="v-coverage">
+            <span>
+              {fmt(totals.days.length)} روز ثبت‌شده · تا{' '}
+              {date(totals.days.at(-1)!.day)}
+            </span>
+            <span>
+              {prior
+                ? 'مقایسه با ' +
+                  date(data.comparisonDays[0]) +
+                  (data.comparisonDays.length > 1
+                    ? ' تا ' + date(data.comparisonDays.at(-1)!)
+                    : '') +
+                  (summary.priorPending ? ' · دوره قبل دارای ابهام است' : '')
+                : 'دادهٔ کافی برای مقایسهٔ کامل موجود نیست'}
+            </span>
+          </div>
+        )}
         <div className="v-cards">
           <section>
             <span>
               <Icon name="money" />
               درآمد تأییدشده
             </span>
-            <strong>{totals ? fmt(totals.amount) : '—'}</strong>تومان
+            <strong>{totals ? fmt(totals.amount) : '—'}</strong>تومان{' '}
+            {totals && <Change value={totals.amount} prior={prior?.amount} />}
+            {summary?.average != null && (
+              <small className="v-average">
+                میانگین روزهای ثبت‌شده · {fmt(summary.average)} تومان
+              </small>
+            )}
           </section>
           <section>
             <span>
@@ -341,7 +537,8 @@ export function Overview() {
                 ? formatGiB(String(totals.bytes)).replace(' گیگابایت', '')
                 : '—'}
             </strong>
-            گیگابایت
+            گیگابایت{' '}
+            {totals && <Change value={totals.bytes} prior={prior?.bytes} />}
           </section>
           <a href="/accounting/ambiguities">
             <span>
@@ -365,11 +562,13 @@ export function Overview() {
             دریافت فروش ناموفق بود.{' '}
             <button onClick={() => reload(retry + 1)}>تلاش دوباره</button>
           </p>
-        ) : data?.rows.length && totals ? (
-          <Charts key={key} data={data} s={totals} />
+        ) : data && totals && summary ? (
+          <Charts key={key} data={data} summary={summary} />
         ) : (
           <p className="empty">
-            هنوز روز حسابداری بسته‌شده‌ای برای نمایش وجود ندارد.
+            {data?.waiting && !data.days.length
+              ? 'پس از بستن حساب امشب، فروش این بازه نمایش داده می‌شود.'
+              : 'برای این بازه روز حسابداری ثبت‌شده‌ای وجود ندارد.'}
           </p>
         )}
       </main>

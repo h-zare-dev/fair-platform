@@ -69,8 +69,8 @@ class FastDeliveryTests(unittest.TestCase):
                     self.assertIn('no-cache: true', self.images)
 
     def test_both_custom_go_builders_are_pinned_to_a_patched_toolchain(self):
-        # A stale Caddy Go stdlib image failed PR #80's unchanged Trivy
-        # HIGH/CRITICAL gate with CVE-2026-97054 (patched in Go 1.27.4).
+        # Run 726 flagged the Go 1.27.4 standard library in Caddy.
+        # Both release binaries statically link their builder's Go standard library.
         builders = []
         for dockerfile in ('Dockerfile.caddy', 'Dockerfile.postgres'):
             content = (ROOT / 'docker' / dockerfile).read_text()
@@ -81,7 +81,7 @@ class FastDeliveryTests(unittest.TestCase):
             )
             self.assertIsNotNone(match, f'{dockerfile}: Go builder must pin an immutable official digest')
             version = tuple(map(int, match.group(1, 2, 3)))
-            self.assertGreaterEqual(version, (1, 27, 4), f'{dockerfile}: unsupported vulnerable Go toolchain')
+            self.assertGreaterEqual(version, (1, 27, 5), f'{dockerfile}: unsupported vulnerable Go toolchain')
             builders.append((version, match.group(4)))
         self.assertEqual(builders[0], builders[1], 'Caddy/gosu must use one reviewed Go builder')
 

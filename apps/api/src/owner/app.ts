@@ -713,13 +713,23 @@ export async function createOwnerApi(
       await requireOwner(req);
       if (!shadow) throw new HttpException('Unavailable', 503);
       const q = input(
-        z
-          .object({
-            range: z.enum(['7', '30', '90', '6m', 'badges']).default('7'),
-          })
-          .strict(),
+        z.union([
+          z
+            .object({
+              range: z.enum(['day', 'week', 'month']),
+              offset: z.coerce.number().int().min(0).max(1200).default(0),
+            })
+            .strict(),
+          z
+            .object({
+              range: z.enum(['7', '30', '90', '6m', 'badges']).default('7'),
+            })
+            .strict(),
+        ]),
         req.query,
       );
+      if ('offset' in q)
+        return { data: await shadow.periodDashboard(q.range, q.offset) };
       if (q.range === 'badges') return shadow.badges();
       return { data: await shadow.dashboard(q.range) };
     }

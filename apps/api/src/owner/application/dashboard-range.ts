@@ -1,4 +1,10 @@
 import {
+  addJalaliDays,
+  shadowPeriodBounds,
+  type ReportPeriod,
+  type ReportWeekStart,
+} from './shadow-report-periods.js';
+import {
   daysInJalaliMonth,
   formatJalaliDate,
   gregorianToJalali,
@@ -26,4 +32,41 @@ export function dashboardStart(end: string, range: DashboardRange) {
       day: start.getUTCDate(),
     }),
   );
+}
+
+// As in live reports, month boundaries are Jalali. Offsets count whole periods back.
+export function dashboardPeriods(
+  today: string,
+  period: ReportPeriod,
+  offset: number,
+  weekStart: ReportWeekStart,
+) {
+  const anchor = parseJalaliDate(today);
+  const monthIndex = anchor.year * 12 + anchor.month - 1 - offset;
+  const reference =
+    period === 'month'
+      ? formatJalaliDate({
+          year: Math.floor(monthIndex / 12),
+          month: (monthIndex % 12) + 1,
+          day: 1,
+        })
+      : addJalaliDays(today, -offset * (period === 'week' ? 7 : 1));
+  const current = shadowPeriodBounds(reference, period, weekStart);
+  const previous = shadowPeriodBounds(
+    addJalaliDays(current.start, -1),
+    period,
+    weekStart,
+  );
+  const dates = (from: string, through: string) => {
+    const result: string[] = [];
+    for (let day = from; day <= through; day = addJalaliDays(day, 1))
+      result.push(day);
+    return result;
+  };
+  const waiting = offset === 0;
+  const to = waiting ? today : current.end;
+  const days = dates(current.start, waiting ? addJalaliDays(today, -1) : to);
+  const prior = dates(previous.start, previous.end);
+  const comparisonDays = waiting ? prior.slice(0, days.length) : prior;
+  return { from: current.start, to, waiting, days, comparisonDays };
 }

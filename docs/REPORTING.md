@@ -56,7 +56,9 @@ A non-null, unverified Next Plan can leave an intake issue after a zero-Toman ac
 
 ## Owner dashboard
 
-The dashboard uses the owner-authenticated, read-only `GET /api/v1/owner/operations/accounting/dashboard`. The source is always primary. The default `range=7`, plus `30` and `90`, includes the last recorded close before today. The `6m` range starts on the same Jalali day six months earlier, clamped to the last day of the target month. The exact inclusive endpoints are displayed. A missing day is not evidence of zero sales. The trend shows only dates with recorded closes.
+The authenticated dashboard reads primary SHADOW data through `GET /api/v1/owner/operations/accounting/dashboard`. The UI opens on `range=week&offset=0`. Use day, week or month with an integer offset from 0 to 1200 periods back. Previous and next move by one period and stop at the current period. The server uses the accounting timezone, configured start of week and Jalali month boundaries used by live reports. Legacy rolling queries (7 by default, 30, 90 and 6m) remain available for existing API clients.
+
+Today waits for nightly close. Current weeks and months include dates before today and compare the same number of elapsed dates from the prior period. A shorter prior month is never extended into the selected month. Historical ranges compare whole periods. Missing daily records leave gaps. Averages use recorded days only. Aggregate changes are unavailable with incomplete date coverage, unequal elapsed lengths or no positive comparison base. Manager comparisons match billing IDs. Open reviews flag provisional figures. Recorded dates do not certify complete webhook intake.
 
 The response contains daily rows (null admin) and administrator totals (null day). Sum only one series. Confirmed amounts and sold bytes include each review once and exclude pending amounts. Totals can change after review. The chart separates creation from renewals, with identifiable standalone increases and unattributed amounts shown separately. The chart does not determine billability or Telegram eligibility.
 

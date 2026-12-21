@@ -71,7 +71,7 @@ function utcGregorian(date: string): Date {
   return new Date(Date.UTC(g.year, g.month - 1, g.day));
 }
 
-function addJalaliDays(date: string, delta: number): string {
+export function addJalaliDays(date: string, delta: number): string {
   const utc = utcGregorian(date);
   utc.setUTCDate(utc.getUTCDate() + delta);
   return formatJalaliDate(

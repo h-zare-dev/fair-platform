@@ -61,11 +61,17 @@ def verify(candidate, previous, old_sha, migration_mode=False):
         prefix+'telegram-migration.ts': (None, '4c192dda320936e160c2695553379a09b9899c2b'),
         **guarded_changes,
     }
-    # This reviewed Dockerfile change refreshes Alpine packages for newly built
+    # Reviewed Dockerfile changes refresh Alpine packages or rebuild gosu for new
     # images only. Production pin-update.py retains the installed PG digest;
     # upgrade.sh checks the existing container and volume before/after startup.
     # No other PostgreSQL recipe change or simultaneous schema change is allowed.
     postgres_os_refresh = changes in (
+        {'docker/Dockerfile.postgres': ('0262e7af28043bc61fefc1c59f626992703be58f',
+                                        'a1d5f253ace90d2e071f11ad3f795e72c0da1726')},
+        {'docker/Dockerfile.postgres': ('1a5ad0e83f4114e79de1588851ab8eb6e7802cae',
+                                        'a1d5f253ace90d2e071f11ad3f795e72c0da1726')},
+        {'docker/Dockerfile.postgres': ('2cec4fae2194e8410738e96479c7328ac348568f',
+                                        'a1d5f253ace90d2e071f11ad3f795e72c0da1726')},
         {'docker/Dockerfile.postgres': ('0262e7af28043bc61fefc1c59f626992703be58f',
                                         '1a5ad0e83f4114e79de1588851ab8eb6e7802cae')},
         {'docker/Dockerfile.postgres': ('1a5ad0e83f4114e79de1588851ab8eb6e7802cae',

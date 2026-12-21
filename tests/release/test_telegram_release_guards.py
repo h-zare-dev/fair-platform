@@ -196,13 +196,22 @@ class TelegramReleaseGuards(unittest.TestCase):
         path = 'docker/Dockerfile.postgres'
         old_hash = '0262e7af28043bc61fefc1c59f626992703be58f'
         prior_hash = '1a5ad0e83f4114e79de1588851ab8eb6e7802cae'
-        new_hash = '2cec4fae2194e8410738e96479c7328ac348568f'
+        alpine_hash = '2cec4fae2194e8410738e96479c7328ac348568f'
+        new_hash = 'a1d5f253ace90d2e071f11ad3f795e72c0da1726'
         content = (ROOT / path).read_bytes()
         self.assertEqual(hashlib.sha1(b'blob ' + str(len(content)).encode()
                                       + b'\0' + content).hexdigest(), new_hash)
         before = {**self.after, path: old_hash}
         after = {**self.after, path: new_hash}
         prior = {**self.after, path: prior_hash}
+        alpine = {**self.after, path: alpine_hash}
+        self.assertEqual(self.check(before=before, after=alpine), 'none')
+        self.assertEqual(self.check(before=prior, after=alpine), 'none')
+        self.assertEqual(self.check(before=alpine, after=after), 'none')
+        with self.assertRaisesRegex(ValueError, 'SCHEMA_OR_POSTGRES_CHANGED'):
+            self.check(before=after, after=alpine)
+        with self.assertRaisesRegex(ValueError, 'SCHEMA_OR_POSTGRES_CHANGED'):
+            self.check(before=alpine, after={**after, PREFIX + 'database.ts': '0' * 40})
         self.assertEqual(self.check(before=prior, after=after), 'none')
         self.assertEqual(self.check(before=before, after=prior), 'none')
         with self.assertRaisesRegex(ValueError, 'SCHEMA_OR_POSTGRES_CHANGED'):

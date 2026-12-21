@@ -504,7 +504,7 @@ export function Overview() {
             <span>
               {prior
                 ? 'مقایسه با ' +
-                  date(data.comparisonDays[0]!) +
+                  date(data.comparisonDays[0]) +
                   (data.comparisonDays.length > 1
                     ? ' تا ' + date(data.comparisonDays.at(-1)!)
                     : '') +

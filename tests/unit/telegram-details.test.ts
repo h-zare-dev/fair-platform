@@ -1,5 +1,8 @@
 import { expect, it, vi } from 'vitest';
-import { detailPages } from '../../apps/api/dist/owner/infrastructure/telegram-details.js';
+import {
+  detailPages,
+  prepareStatement,
+} from '../../apps/api/dist/owner/infrastructure/telegram-details.js';
 import { TelegramBotClient } from '../../apps/api/dist/owner/infrastructure/telegram-client.js';
 
 function sample(n: number, period: 'day' | 'week' | 'month' = 'week') {
@@ -42,40 +45,55 @@ it('uses one PDF for monthly or over 100 sales and rejects stale totals and miss
     expect(() => detailPages(data.report, [])).toThrow('DETAIL_MISMATCH');
   }
 });
-it('keeps the HTML send intact and replies with a photo, album or document without captions', async () => {
+it('uses the unchanged HTML once on a photo, album or document', async () => {
   const http = vi
     .fn<typeof fetch>()
-    .mockImplementation(() =>
-      Promise.resolve(Response.json({ ok: true, result: { message_id: 82 } })),
+    .mockImplementation((url) =>
+      Promise.resolve(
+        Response.json({
+          ok: true,
+          result:
+            typeof url === 'string' && url.endsWith('/sendMediaGroup')
+              ? [{ message_id: 82 }, { message_id: 83 }]
+              : { message_id: 82 },
+        }),
+      ),
     );
   const bot = new TelegramBotClient('fixture', http, () =>
     Promise.resolve('123456:' + 'x'.repeat(24)),
   );
   const text = '📊 <b>گزارش</b>\n\nمتن';
-  const id = await bot.send('-42', text);
-  expect(http.mock.calls[0]?.[1]?.body).toBe(
-    JSON.stringify({
-      chat_id: '-42',
-      text,
-      parse_mode: 'HTML',
-      disable_web_page_preview: true,
-    }),
-  );
   const photo = new Blob(['fixture'], { type: 'image/png' });
   for (const [method, files] of [
     ['sendPhoto', [photo]],
     ['sendMediaGroup', [photo, photo]],
     ['sendDocument', [new Blob(['fixture'], { type: 'application/pdf' })]],
   ] as const) {
-    await bot.sendDetails('-42', id, [...files]);
+    http.mockClear();
+    expect(await bot.sendDetails('-42', text, [...files])).toBe('82');
+    expect(http).toHaveBeenCalledOnce();
     const call = http.mock.calls.at(-1);
     expect(call?.[0]).toEqual(expect.stringContaining('/' + method));
     const form = call?.[1]?.body as FormData;
     expect(form.get('chat_id')).toBe('-42');
-    expect(form.get('reply_parameters')).toBe(
-      '{"message_id":82,"allow_sending_without_reply":false}',
-    );
-    expect(form.has('caption')).toBe(false);
+    expect(form.has('reply_parameters')).toBe(false);
+    if (method === 'sendMediaGroup') {
+      expect(form.has('caption')).toBe(false);
+      expect(form.get('media')).toBe(
+        JSON.stringify([
+          {
+            type: 'photo',
+            media: 'attach://page1',
+            caption: text,
+            parse_mode: 'HTML',
+          },
+          { type: 'photo', media: 'attach://page2' },
+        ]),
+      );
+    } else {
+      expect(form.get('caption')).toBe(text);
+      expect(form.get('parse_mode')).toBe('HTML');
+    }
     expect(
       form.has(
         method === 'sendPhoto'
@@ -86,4 +104,24 @@ it('keeps the HTML send intact and replies with a photo, album or document witho
       ),
     ).toBe(true);
   }
+});
+
+it('preserves a full caption at the parsed limit and moves overflow into one PDF', () => {
+  const details = { pdf: false, pages: ['details'] };
+  const body = '<b>' + 'ا'.repeat(1023) + '&amp;</b>';
+  expect(prepareStatement(body, details)).toEqual({
+    ...details,
+    caption: body,
+  });
+  const long =
+    '<b>گزارش</b>\n\n📋 ' +
+    Array.from(
+      { length: 50 },
+      (_, i) => 'بسته ' + i + ' ' + 'ا'.repeat(20),
+    ).join('\n');
+  const result = prepareStatement(long, details);
+  expect(result.pdf).toBe(true);
+  expect(result.caption).toContain('<b>گزارش</b>');
+  expect(result.pages.at(-1)).toBe('details');
+  expect(result.pages.join('')).toContain('بسته 49');
 });

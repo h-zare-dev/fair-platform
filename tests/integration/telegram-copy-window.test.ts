@@ -39,7 +39,7 @@ it('copies only new automatic deliveries and retires legacy backfill without dro
     await db.query(
       "UPDATE fair_telegram_deliveries SET status='SENT',created_at=now()-interval '1 day'",
     );
-    await service.setSettings(true, true);
+    await service.setSettings(true, true, { closeTime: '00:15' });
     expect(
       (await auto('1', '1405-10-01')).deliveries.map((d) => d.role),
     ).toEqual(['ADMIN']);

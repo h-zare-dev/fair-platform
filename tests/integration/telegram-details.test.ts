@@ -8,7 +8,7 @@ import {
 } from '../../apps/api/dist/owner/infrastructure/telegram-client.js';
 import * as details from '../../apps/api/dist/owner/infrastructure/telegram-details.js';
 
-it('retries only the reply and counts one paid review once for two linked events', async () => {
+it('retries the combined post without a separate message and counts one paid review once for two linked events', async () => {
   const pg = await startPostgres();
   const db = createOwnerDataSource(pg.getConnectionUri());
   const render = vi
@@ -39,7 +39,7 @@ it('retries only the reply and counts one paid review once for two linked events
       .mockRejectedValueOnce(
         new TelegramTransportError('TELEGRAM_HTTP_429', true, 1),
       )
-      .mockResolvedValue(undefined);
+      .mockResolvedValue('9001');
     const service = new TelegramReporting(
       db,
       { configured: true, send, sendDetails } as unknown as TelegramBotClient,
@@ -53,26 +53,35 @@ it('retries only the reply and counts one paid review once for two linked events
     await service.queueOne('17', 'day', '1405-09-01', 'admin');
     const now = Date.now();
     expect(await service.dispatchOne(new Date(now))).toBe(true);
-    expect(await service.dispatchOne(new Date(now + 10000))).toBe(true);
+    expect(send).not.toHaveBeenCalled();
+    expect(
+      await db.query('SELECT status FROM fair_telegram_deliveries'),
+    ).toEqual([{ status: 'RETRY' }]);
     expect(
       render.mock.calls[0]?.[0].pages[0]?.match(
         /۵۰\tتمدید\tsynthetic-account/g,
       ),
     ).toHaveLength(1);
     await db.query(
-      "UPDATE fair_telegram_deliveries SET next_attempt_at=now() WHERE last_error='DETAIL_PENDING_2'",
+      "UPDATE fair_telegram_deliveries SET next_attempt_at=now() WHERE status='RETRY'",
     );
     expect(await service.dispatchOne(new Date(now + 20000))).toBe(true);
-    expect(send).toHaveBeenCalledOnce();
+    expect(await service.dispatchOne(new Date(now + 30000))).toBe(false);
+    expect(send).not.toHaveBeenCalled();
+    const [report] = await db.query<{ body: string }[]>(
+      'SELECT body FROM fair_telegram_reports',
+    );
     expect(sendDetails).toHaveBeenCalledTimes(2);
     expect(sendDetails).toHaveBeenCalledWith(
       '170001',
-      '9001',
+      report!.body,
       expect.any(Array),
     );
     expect(
-      await db.query('SELECT status,last_error FROM fair_telegram_deliveries'),
-    ).toEqual([{ status: 'SENT', last_error: null }]);
+      await db.query(
+        'SELECT status,last_error,message_id::text FROM fair_telegram_deliveries',
+      ),
+    ).toEqual([{ status: 'SENT', last_error: null, message_id: '9001' }]);
   } finally {
     render.mockRestore();
     if (db.isInitialized) await db.destroy();

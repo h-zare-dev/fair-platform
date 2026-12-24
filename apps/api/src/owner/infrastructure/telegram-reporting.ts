@@ -16,6 +16,7 @@ import {
   type TelegramPeriod,
 } from '../application/telegram-report.js';
 import {
+  fitsStatementCaption,
   TelegramBotClient,
   TelegramTransportError,
 } from './telegram-client.js';
@@ -1396,7 +1397,11 @@ export class TelegramReporting {
       );
       if (details.pages.length) {
         const files = await renderDetails(details);
-        await this.bot.sendDetails(record.chat_id, record.message_id, files);
+        await this.bot.sendDetails(
+          record.chat_id,
+          { replyTo: record.message_id },
+          files,
+        );
       }
     } catch (error) {
       const attempt = Number(record.last_error.slice(-1));
@@ -1440,6 +1445,7 @@ export class TelegramReporting {
             role: string;
             attempts: number;
             status: string;
+            with_details: boolean;
             report_id: string;
             message_id: string;
             last_error: string;
@@ -1447,6 +1453,10 @@ export class TelegramReporting {
           }[]
         >(
           `SELECT id::text,chat_id::text,body,kind,requested_by,target_role AS role,attempts,status,report_id::text,message_id::text,last_error,
+             (kind='REPORT' AND target_role='ADMIN' AND EXISTS (
+               SELECT 1 FROM fair_telegram_reports r WHERE r.id=report_id
+                 AND r.source_instance_id='primary' AND r.billing_admin_id<>0 AND r.sold_bytes>0
+             )) AS with_details,
              (SELECT period FROM fair_telegram_reports WHERE id=report_id) AS period
            FROM fair_telegram_deliveries WHERE
              ((status IN ('PENDING','RETRY') AND next_attempt_at<=now())
@@ -1485,7 +1495,7 @@ export class TelegramReporting {
         await tx.query(
           `UPDATE fair_telegram_deliveries
           SET status='SENDING',attempts=attempts+1,
-            claimed_until=now()+interval '60 seconds',updated_at=now()
+            claimed_until=now()+interval '3 minutes',updated_at=now()
           WHERE id=$1::bigint`,
           [selected.id],
         );
@@ -1519,20 +1529,39 @@ export class TelegramReporting {
       this.chatLastSent.set(record.chat_id, now.getTime());
       if (record.role === 'LOG') this.lastGroupAt = now.getTime();
       if (record.status === 'SENT') return await this.dispatchDetails(record);
+      const combined = record.with_details && fitsStatementCaption(record.body);
       let outcome: 'SENT' | 'RETRY' | 'FAILED' = 'SENT';
       let errorCode: string | null = null;
       let messageId: string | null = null;
       let delay = 0;
       try {
-        messageId =
-          record.kind === 'MESSAGE'
-            ? await this.bot.send(record.chat_id, record.body, 'plain')
-            : await this.bot.send(record.chat_id, record.body);
+        if (combined) {
+          const details = await readDetails(
+            this.db,
+            record.report_id,
+            record.chat_id,
+          );
+          const files = await renderDetails(details);
+          messageId = await this.bot.sendDetails(
+            record.chat_id,
+            { caption: record.body },
+            files,
+          );
+        } else
+          messageId =
+            record.kind === 'MESSAGE'
+              ? await this.bot.send(record.chat_id, record.body, 'plain')
+              : await this.bot.send(record.chat_id, record.body);
       } catch (error) {
         const issue =
           error instanceof TelegramTransportError
             ? error
-            : new TelegramTransportError('TELEGRAM_DELIVERY_UNKNOWN', true);
+            : new TelegramTransportError(
+                combined
+                  ? 'DETAIL_GENERATION_FAILED'
+                  : 'TELEGRAM_DELIVERY_UNKNOWN',
+                true,
+              );
         errorCode = issue.code;
         outcome = issue.retryable && record.attempts < 5 ? 'RETRY' : 'FAILED';
         delay =
@@ -1543,12 +1572,17 @@ export class TelegramReporting {
           `UPDATE fair_telegram_deliveries
            SET status=$2::varchar,claimed_until=NULL,message_id=$3::bigint,
              sent_at=CASE WHEN $2::varchar='SENT' THEN now() ELSE sent_at END,
-             last_error=CASE WHEN $2::varchar='SENT' AND kind='REPORT' AND target_role='ADMIN'
-               AND EXISTS(SELECT 1 FROM fair_telegram_reports r WHERE r.id=report_id
-                 AND r.source_instance_id='primary' AND r.billing_admin_id<>0 AND r.sold_bytes>0)
+             last_error=CASE WHEN $2::varchar='SENT' AND $6::boolean
                THEN 'DETAIL_PENDING_1' ELSE $4 END,next_attempt_at=now()+($5::int*interval '1 second'),
              updated_at=now() WHERE id=$1::bigint AND status='SENDING'`,
-          [record.id, outcome, messageId, errorCode, delay],
+          [
+            record.id,
+            outcome,
+            messageId,
+            errorCode,
+            delay,
+            record.with_details && !combined,
+          ],
         );
         await tx.query(
           `INSERT INTO fair_telegram_attempts

@@ -1,6 +1,9 @@
 import { expect, it, vi } from 'vitest';
 import { detailPages } from '../../apps/api/dist/owner/infrastructure/telegram-details.js';
-import { TelegramBotClient } from '../../apps/api/dist/owner/infrastructure/telegram-client.js';
+import {
+  TelegramBotClient,
+  fitsStatementCaption,
+} from '../../apps/api/dist/owner/infrastructure/telegram-client.js';
 
 function sample(n: number, period: 'day' | 'week' | 'month' = 'week') {
   const bytes = '53687091200';
@@ -42,40 +45,51 @@ it('uses one PDF for monthly or over 100 sales and rejects stale totals and miss
     expect(() => detailPages(data.report, [])).toThrow('DETAIL_MISMATCH');
   }
 });
-it('keeps the HTML send intact and replies with a photo, album or document without captions', async () => {
-  const http = vi
-    .fn<typeof fetch>()
-    .mockImplementation(() =>
-      Promise.resolve(Response.json({ ok: true, result: { message_id: 82 } })),
-    );
+it('uses the unchanged HTML once on a photo, album or document', async () => {
+  const http = vi.fn<typeof fetch>().mockImplementation((url) => {
+    const album = typeof url === 'string' && url.endsWith('/sendMediaGroup');
+    const result = album
+      ? [{ message_id: 82 }, { message_id: 83 }]
+      : { message_id: 82 };
+    return Promise.resolve(Response.json({ ok: true, result }));
+  });
   const bot = new TelegramBotClient('fixture', http, () =>
     Promise.resolve('123456:' + 'x'.repeat(24)),
   );
   const text = '📊 <b>گزارش</b>\n\nمتن';
-  const id = await bot.send('-42', text);
-  expect(http.mock.calls[0]?.[1]?.body).toBe(
-    JSON.stringify({
-      chat_id: '-42',
-      text,
-      parse_mode: 'HTML',
-      disable_web_page_preview: true,
-    }),
-  );
   const photo = new Blob(['fixture'], { type: 'image/png' });
   for (const [method, files] of [
     ['sendPhoto', [photo]],
     ['sendMediaGroup', [photo, photo]],
     ['sendDocument', [new Blob(['fixture'], { type: 'application/pdf' })]],
   ] as const) {
-    await bot.sendDetails('-42', id, [...files]);
+    http.mockClear();
+    expect(await bot.sendDetails('-42', { caption: text }, [...files])).toBe(
+      '82',
+    );
+    expect(http).toHaveBeenCalledOnce();
     const call = http.mock.calls.at(-1);
     expect(call?.[0]).toEqual(expect.stringContaining('/' + method));
     const form = call?.[1]?.body as FormData;
     expect(form.get('chat_id')).toBe('-42');
-    expect(form.get('reply_parameters')).toBe(
-      '{"message_id":82,"allow_sending_without_reply":false}',
-    );
-    expect(form.has('caption')).toBe(false);
+    expect(form.has('reply_parameters')).toBe(false);
+    if (method === 'sendMediaGroup') {
+      expect(form.has('caption')).toBe(false);
+      expect(form.get('media')).toBe(
+        JSON.stringify([
+          {
+            type: 'photo',
+            media: 'attach://page1',
+            caption: text,
+            parse_mode: 'HTML',
+          },
+          { type: 'photo', media: 'attach://page2' },
+        ]),
+      );
+    } else {
+      expect(form.get('caption')).toBe(text);
+      expect(form.get('parse_mode')).toBe('HTML');
+    }
     expect(
       form.has(
         method === 'sendPhoto'
@@ -86,4 +100,26 @@ it('keeps the HTML send intact and replies with a photo, album or document witho
       ),
     ).toBe(true);
   }
+});
+
+it('counts visible characters without truncating or counting HTML markup', () => {
+  const exact = '<b>' + 'ا'.repeat(1022) + '📊&amp;</b>';
+  expect(fitsStatementCaption(exact)).toBe(true);
+  expect(fitsStatementCaption(exact + '!')).toBe(false);
+});
+it('replies without repeating an oversized statement as a caption', async () => {
+  const http = vi
+    .fn<typeof fetch>()
+    .mockResolvedValue(Response.json({ ok: true, result: { message_id: 84 } }));
+  const bot = new TelegramBotClient('fixture', http, () =>
+    Promise.resolve('123456:' + 'x'.repeat(24)),
+  );
+  await bot.sendDetails('-42', { replyTo: '82' }, [
+    new Blob(['fixture'], { type: 'application/pdf' }),
+  ]);
+  const form = http.mock.calls[0]?.[1]?.body as FormData;
+  expect(form.has('caption')).toBe(false);
+  expect(form.get('reply_parameters')).toBe(
+    JSON.stringify({ message_id: 82, allow_sending_without_reply: false }),
+  );
 });

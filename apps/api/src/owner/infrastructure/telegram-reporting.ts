@@ -43,6 +43,17 @@ type Recipient = {
   manual_chat_id: string | null;
   disabled: boolean;
 };
+// ADMIN is inserted before its optional LOG copy. PostgreSQL now() is
+// transaction-stable, so a later transaction indicates a legacy backfill.
+// No preceding ADMIN means a sole destination or an aggregate, never a copy.
+const cancelAutomaticCopies = `UPDATE fair_telegram_deliveries d
+  SET status='FAILED',last_error=$1,claimed_until=NULL,updated_at=now()
+  WHERE d.kind='REPORT' AND d.target_role='LOG' AND d.requested_by='AUTO'
+    AND d.status IN ('PENDING','RETRY','SENDING')
+    AND EXISTS (SELECT 1 FROM fair_telegram_deliveries a
+      WHERE a.report_id=d.report_id AND a.target_role='ADMIN' AND a.id<d.id
+        AND ($2::boolean OR a.created_at<>d.created_at))`;
+
 const reportPeriods = ['day', 'week', 'month'] as const;
 type ScheduleUpdate = {
   periods?: Record<TelegramPeriod, boolean> | undefined;
@@ -59,6 +70,7 @@ type SettingsRow = {
   system_name?: string | null;
   schedule: ScheduleUpdate & {
     delivery?: DeliverySettings;
+    copySinceDay?: string;
     starts?: Partial<Record<TelegramPeriod, string>>;
   };
   enabled: boolean;
@@ -78,6 +90,7 @@ export class TelegramReporting {
   private syncing = false;
   private scheduling = false;
   private sending = false;
+  private checkedLegacyCopies = false;
   private lastSendAt = 0;
   private lastGroupAt = 0;
   private readonly chatLastSent = new Map<string, number>();
@@ -264,7 +277,7 @@ export class TelegramReporting {
     const day = this.day();
     await this.db.transaction(async (tx) => {
       const [previous] = await tx.query<SettingsRow[]>(
-        'SELECT enabled,schedule FROM fair_telegram_settings WHERE id=1 FOR UPDATE',
+        'SELECT enabled,schedule,copy_to_management FROM fair_telegram_settings WHERE id=1 FOR UPDATE',
       );
       if (!previous) throw new Error('TELEGRAM_SETTINGS_MISSING');
       const schedule = { ...previous.schedule, ...update };
@@ -281,6 +294,11 @@ export class TelegramReporting {
             starts[period] = day;
         }
         schedule.starts = starts;
+      }
+      if (previous.copy_to_management !== copyToManagement) {
+        if (copyToManagement) schedule.copySinceDay = day;
+        // Never revive unsent copies belonging to a previous activation.
+        await tx.query(cancelAutomaticCopies, ['AUTO_COPY_DISABLED', true]);
       }
       if (previous.enabled !== enabled) {
         // Never revive an AUTO obligation from before this activation window.
@@ -906,7 +924,36 @@ export class TelegramReporting {
       );
     const queued: { role: string; chatId: string; status: string }[] = [];
     await this.db.transaction(async (tx) => {
+      let insertedAdmin = false;
       for (const target of targets) {
+        if (
+          requestedBy === 'AUTO' &&
+          target.role === 'LOG' &&
+          adminId !== '0'
+        ) {
+          if (recipient?.manual_chat_id || recipient?.synced_chat_id) {
+            // A missing LOG row is not a delivery obligation on its own.
+            if (!insertedAdmin) continue;
+            const [live] = await tx.query<SettingsRow[]>(
+              'SELECT schedule,copy_to_management FROM fair_telegram_settings WHERE id=1 FOR SHARE',
+            );
+            if (
+              !live?.copy_to_management ||
+              this.delivery(live).managementChatId !== target.chatId ||
+              (live.schedule.copySinceDay &&
+                completePeriodBounds(date, period, this.weekStart).end <
+                  live.schedule.copySinceDay)
+            )
+              continue;
+          } else {
+            // Losing the private destination must not replay old ADMIN reports.
+            const prior = await tx.query<{ id: string }[]>(
+              "SELECT id FROM fair_telegram_deliveries WHERE report_id=$1 AND target_role='ADMIN' LIMIT 1",
+              [report.id],
+            );
+            if (prior.length) continue;
+          }
+        }
         if (requestedBy === 'MANUAL' && !settings.enabled) {
           // A legacy AUTO row must not intercept an explicit manual request.
           await tx.query(
@@ -946,13 +993,14 @@ export class TelegramReporting {
           });
           continue;
         }
-        await tx.query(
+        const inserted = await tx.query<{ id: string }[]>(
           `INSERT INTO fair_telegram_deliveries
             (report_id,kind,target_role,chat_id,body,requested_by)
            VALUES($1::bigint,'REPORT',$2,$3::bigint,$4,$5)
-           ON CONFLICT DO NOTHING`,
+           ON CONFLICT DO NOTHING RETURNING id`,
           [report.id, target.role, target.chatId, report.body, requestedBy],
         );
+        if (target.role === 'ADMIN') insertedAdmin = inserted.length === 1;
         queued.push({
           role: target.role,
           chatId: target.chatId,
@@ -1432,6 +1480,18 @@ export class TelegramReporting {
     this.sending = true;
     try {
       const settings = await this.getSettings();
+      if (!this.checkedLegacyCopies) {
+        await this.db.transaction(async (tx) => {
+          const [current] = await tx.query<{ copy_to_management: boolean }[]>(
+            'SELECT copy_to_management FROM fair_telegram_settings WHERE id=1 FOR SHARE',
+          );
+          await tx.query(cancelAutomaticCopies, [
+            'AUTO_COPY_STALE',
+            !current?.copy_to_management,
+          ]);
+        });
+        this.checkedLegacyCopies = true;
+      }
       const { intervalMs, groupIntervalMs } = this.delivery(settings);
       if (now.getTime() - this.lastSendAt < intervalMs) return false;
       const record = await this.db.transaction(async (tx) => {
@@ -1524,6 +1584,14 @@ export class TelegramReporting {
           [record.id],
         );
         return false;
+      }
+      // A settings change may have cancelled this row after it was claimed.
+      if (record.requested_by === 'AUTO' && record.role === 'LOG') {
+        const active = await this.db.query<{ id: string }[]>(
+          "SELECT id FROM fair_telegram_deliveries WHERE id=$1 AND status='SENDING' AND attempts=$2",
+          [record.id, record.attempts],
+        );
+        if (!active.length) return false;
       }
       this.lastSendAt = now.getTime();
       this.chatLastSent.set(record.chat_id, now.getTime());

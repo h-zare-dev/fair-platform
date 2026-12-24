@@ -74,7 +74,7 @@ it('retries the combined post without a separate message and counts one paid rev
     expect(sendDetails).toHaveBeenCalledTimes(2);
     expect(sendDetails).toHaveBeenCalledWith(
       '170001',
-      report!.body,
+      { caption: report!.body },
       expect.any(Array),
     );
     expect(
@@ -82,6 +82,30 @@ it('retries the combined post without a separate message and counts one paid rev
         'SELECT status,last_error,message_id::text FROM fair_telegram_deliveries',
       ),
     ).toEqual([{ status: 'SENT', last_error: null, message_id: '9001' }]);
+    // A long stored statement keeps its complete HTML and uses the legacy reply path.
+    const longBody = '<b>' + 'گ'.repeat(1025) + '</b>';
+    await db.query(
+      `WITH statement AS (
+         INSERT INTO fair_telegram_reports
+           (source_instance_id,billing_admin_id,period,start_day,end_day,
+            amount_toman,sold_bytes,package_breakdown,body,content_hash)
+         SELECT source_instance_id,billing_admin_id,'week',start_day,end_day,
+                amount_toman,sold_bytes,package_breakdown,$1,repeat('b',64)
+         FROM fair_telegram_reports WHERE period='day' RETURNING id,body
+       ) INSERT INTO fair_telegram_deliveries(report_id,kind,target_role,chat_id,body,requested_by)
+         SELECT id,'REPORT','ADMIN',170001,body,'MANUAL' FROM statement`,
+      [longBody],
+    );
+    expect(await service.dispatchOne(new Date(now + 40000))).toBe(true);
+    expect(send).toHaveBeenCalledWith('170001', longBody);
+    expect(sendDetails).toHaveBeenCalledTimes(2);
+    expect(await service.dispatchOne(new Date(now + 50000))).toBe(true);
+    expect(sendDetails).toHaveBeenLastCalledWith(
+      '170001',
+      { replyTo: '9001' },
+      expect.any(Array),
+    );
+    expect(send).toHaveBeenCalledOnce();
   } finally {
     render.mockRestore();
     if (db.isInitialized) await db.destroy();

@@ -73,6 +73,17 @@ int main(int argc, char **argv) {
         band(cr, 0, 1800, 0xffffff);
         band(cr, 0, 150, navy);
         label(cr, field[1], 1000, 43, 360, 40, 0xffffff);
+        // A statement exceeding Telegram's caption limit precedes the detail pages.
+        if (pdf && !strcmp(field[4], "summary")) {
+            for (int i=0; i<n; ++i) {
+                if (!read_fields(1)) return 2;
+                int y = 160+i*64;
+                if (i%2) band(cr, y, 64, 0xf0f5f8);
+                label(cr, field[0], 600, y+32, 1120, 29, navy);
+            }
+            cairo_show_page(cr);
+            continue;
+        }
         label(cr, field[2], 392, 43, 730, 34, 0xffffff);
         label(cr, field[3], 842, 110, 680, 30, 0xb9f1e4);
         label(cr, field[4], 192, 110, 340, 26, 0xb9f1e4);

@@ -103,18 +103,11 @@ export class TelegramBotClient {
 
   async sendDetails(
     chatId: string,
-    messageId: string,
+    caption: string,
     files: Blob[],
-  ): Promise<void> {
+  ): Promise<string> {
     const form = new FormData();
     form.set('chat_id', chatId);
-    form.set(
-      'reply_parameters',
-      JSON.stringify({
-        message_id: Number(messageId),
-        allow_sending_without_reply: false,
-      }),
-    );
     const first = files[0];
     if (!first || files.length > 4)
       throw new TelegramTransportError('DETAIL_COUNT_INVALID', false);
@@ -125,16 +118,26 @@ export class TelegramBotClient {
         first,
         pdf ? 'statement.pdf' : 'statement.png',
       );
-      await this.request(pdf ? 'sendDocument' : 'sendPhoto', form);
-      return;
+      form.set('caption', caption);
+      form.set('parse_mode', 'HTML');
+      return this.messageId(
+        await this.request(pdf ? 'sendDocument' : 'sendPhoto', form),
+      );
     }
     const media = files.map((file, index) => {
       const name = 'page' + String(index + 1);
       form.set(name, file, name + '.png');
-      return { type: 'photo', media: 'attach://' + name };
+      return {
+        type: 'photo',
+        media: 'attach://' + name,
+        ...(index === 0 ? { caption, parse_mode: 'HTML' } : {}),
+      };
     });
     form.set('media', JSON.stringify(media));
-    await this.request('sendMediaGroup', form);
+    const result = await this.request('sendMediaGroup', form);
+    if (!Array.isArray(result) || result.length !== files.length)
+      throw new TelegramTransportError('TELEGRAM_ALBUM_INVALID', true);
+    return this.messageId(result[0] as unknown);
   }
 
   async send(
@@ -148,7 +151,14 @@ export class TelegramBotClient {
       ...(mode === 'html' ? { parse_mode: 'HTML' } : {}),
       disable_web_page_preview: true,
     });
+    return this.messageId(value);
+  }
+
+  private messageId(value: unknown): string {
     if (
+      !value ||
+      typeof value !== 'object' ||
+      !('message_id' in value) ||
       typeof value.message_id !== 'number' ||
       !Number.isSafeInteger(value.message_id)
     )

@@ -1,9 +1,9 @@
 import { expect, it, vi } from 'vitest';
+import { detailPages } from '../../apps/api/dist/owner/infrastructure/telegram-details.js';
 import {
-  detailPages,
-  prepareStatement,
-} from '../../apps/api/dist/owner/infrastructure/telegram-details.js';
-import { TelegramBotClient } from '../../apps/api/dist/owner/infrastructure/telegram-client.js';
+  TelegramBotClient,
+  fitsStatementCaption,
+} from '../../apps/api/dist/owner/infrastructure/telegram-client.js';
 
 function sample(n: number, period: 'day' | 'week' | 'month' = 'week') {
   const bytes = '53687091200';
@@ -46,19 +46,13 @@ it('uses one PDF for monthly or over 100 sales and rejects stale totals and miss
   }
 });
 it('uses the unchanged HTML once on a photo, album or document', async () => {
-  const http = vi
-    .fn<typeof fetch>()
-    .mockImplementation((url) =>
-      Promise.resolve(
-        Response.json({
-          ok: true,
-          result:
-            typeof url === 'string' && url.endsWith('/sendMediaGroup')
-              ? [{ message_id: 82 }, { message_id: 83 }]
-              : { message_id: 82 },
-        }),
-      ),
-    );
+  const http = vi.fn<typeof fetch>().mockImplementation((url) => {
+    const album = typeof url === 'string' && url.endsWith('/sendMediaGroup');
+    const result = album
+      ? [{ message_id: 82 }, { message_id: 83 }]
+      : { message_id: 82 };
+    return Promise.resolve(Response.json({ ok: true, result }));
+  });
   const bot = new TelegramBotClient('fixture', http, () =>
     Promise.resolve('123456:' + 'x'.repeat(24)),
   );
@@ -70,7 +64,9 @@ it('uses the unchanged HTML once on a photo, album or document', async () => {
     ['sendDocument', [new Blob(['fixture'], { type: 'application/pdf' })]],
   ] as const) {
     http.mockClear();
-    expect(await bot.sendDetails('-42', text, [...files])).toBe('82');
+    expect(await bot.sendDetails('-42', { caption: text }, [...files])).toBe(
+      '82',
+    );
     expect(http).toHaveBeenCalledOnce();
     const call = http.mock.calls.at(-1);
     expect(call?.[0]).toEqual(expect.stringContaining('/' + method));
@@ -106,22 +102,24 @@ it('uses the unchanged HTML once on a photo, album or document', async () => {
   }
 });
 
-it('preserves a full caption at the parsed limit and moves overflow into one PDF', () => {
-  const details = { pdf: false, pages: ['details'] };
-  const body = '<b>' + 'ا'.repeat(1023) + '&amp;</b>';
-  expect(prepareStatement(body, details)).toEqual({
-    ...details,
-    caption: body,
-  });
-  const long =
-    '<b>گزارش</b>\n\n📋 ' +
-    Array.from(
-      { length: 50 },
-      (_, i) => 'بسته ' + i + ' ' + 'ا'.repeat(20),
-    ).join('\n');
-  const result = prepareStatement(long, details);
-  expect(result.pdf).toBe(true);
-  expect(result.caption).toContain('<b>گزارش</b>');
-  expect(result.pages.at(-1)).toBe('details');
-  expect(result.pages.join('')).toContain('بسته 49');
+it('counts visible characters without truncating or counting HTML markup', () => {
+  const exact = '<b>' + 'ا'.repeat(1022) + '📊&amp;</b>';
+  expect(fitsStatementCaption(exact)).toBe(true);
+  expect(fitsStatementCaption(exact + '!')).toBe(false);
+});
+it('replies without repeating an oversized statement as a caption', async () => {
+  const http = vi
+    .fn<typeof fetch>()
+    .mockResolvedValue(Response.json({ ok: true, result: { message_id: 84 } }));
+  const bot = new TelegramBotClient('fixture', http, () =>
+    Promise.resolve('123456:' + 'x'.repeat(24)),
+  );
+  await bot.sendDetails('-42', { replyTo: '82' }, [
+    new Blob(['fixture'], { type: 'application/pdf' }),
+  ]);
+  const form = http.mock.calls[0]?.[1]?.body as FormData;
+  expect(form.has('caption')).toBe(false);
+  expect(form.get('reply_parameters')).toBe(
+    JSON.stringify({ message_id: 82, allow_sending_without_reply: false }),
+  );
 });
